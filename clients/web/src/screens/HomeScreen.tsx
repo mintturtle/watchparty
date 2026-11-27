@@ -93,7 +93,6 @@ export function HomeScreen({
               {t("Join with code")}</Button>
           </div>
           <AndroidDownloadRow />
-          <a href={identity.language === 'فارسی' ? 'https://www.watchparty.top/?lang=fa' : 'https://www.watchparty.top/'}>{t("Discover watchparty")}</a>
         </section>
 
         {(!live || returnableParty) && <section
