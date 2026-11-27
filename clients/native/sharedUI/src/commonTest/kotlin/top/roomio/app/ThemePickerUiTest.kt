@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
@@ -62,9 +63,9 @@ class ThemePickerUiTest {
             }
         }
         val initial = primary
-        onNodeWithContentDescription("Your colors").performScrollTo()
-        onNode(hasText("Sage") and isSelectable()).performScrollTo().assertIsDisplayed().performClick()
-        onNode(hasText("Sage") and isSelectable()).assertIsSelected()
+        onNodeWithContentDescription("Your colors").performScrollTo().performScrollToIndex(
+            top.roomio.domain.profile.ThemeColor.SAGE.ordinal)
+        onNodeWithContentDescription("Sage").assertIsSelected()
         runOnIdle { assertNotEquals(initial, primary); expanded.value = true }
         onNodeWithContentDescription("Your colors").performScrollTo()
         onNode(hasText("Cocoa") and isSelectable()).performScrollTo().assertIsDisplayed().performClick()

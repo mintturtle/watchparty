@@ -45,13 +45,24 @@ class AvatarNamesUiTest {
         onNodeWithContentDescription(if (persian) "ویرایش نام نمایشی" else "Edit display name").performClick()
         onNode(hasSetTextAction()).performTextReplacement("Riley")
         onNodeWithText(if (persian) "انتخاب نام" else "Use name").performClick()
-        onNodeWithText(if (persian) "قورباغهٔ جادوگر" else "Frog Wizard").performScrollTo().performClick()
+        if (persian) {
+            onAllNodesWithText("مشاهده همه")[0].performScrollTo().performClick()
+            onNode(hasText("قورباغهٔ جادوگر") and isSelectable()).performClick()
+            onNodeWithContentDescription("قورباغهٔ جادوگر").assertIsSelected()
+        } else {
+            onNodeWithText("Frog Wizard").performScrollTo().performClick()
+            onNode(hasText("Frog Wizard") and isSelectable()).assertIsSelected()
+        }
         runOnIdle { assertEquals("Riley", viewModel.state.value.displayName) }
-        onNode(hasText(if (persian) "قورباغهٔ جادوگر" else "Frog Wizard") and isSelectable()).performScrollTo().assertIsSelected()
         File("/tmp/watchparty-spotlight-native-${if(persian) "compact-fa" else "expanded-en"}.png")
             .writeBytes(Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).encodeToData()!!.bytes)
         onNodeWithText(if (persian) "ذخیره تغییرات" else "Save changes").assertIsEnabled().performClick()
         runOnIdle { assertEquals("Riley", profile.currentProfile().name) }
+        if (persian) {
+            onNodeWithContentDescription("قورباغهٔ جادوگر").performScrollTo()
+            onNode(hasScrollToIndexAction() and hasAnyDescendant(hasContentDescription("قورباغهٔ جادوگر")))
+                .performScrollToIndex(ProfileAvatar.BLOOM.ordinal)
+        }
         onNodeWithText(if (persian) "مومیایی باریستا" else "Mummy Barista").performScrollTo().assertIsDisplayed()
         File("/tmp/watchparty-avatar-native-${if(persian) "compact-fa" else "expanded-en"}.png")
             .writeBytes(Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).encodeToData()!!.bytes)

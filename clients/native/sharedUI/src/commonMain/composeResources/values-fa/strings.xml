@@ -350,4 +350,5 @@
     <string name="edit_display_name">ویرایش نام نمایشی</string>
     <string name="use_name">انتخاب نام</string>
     <string name="name_help">نامی با ۱ تا ۴۸ نویسه وارد کنید. این نام در دورهمی‌ها نمایش داده می‌شود.</string>
+    <string name="picker_view_all">مشاهده همه</string>
 </resources>

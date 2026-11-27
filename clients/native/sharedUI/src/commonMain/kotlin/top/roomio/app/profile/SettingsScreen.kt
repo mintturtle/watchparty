@@ -2,6 +2,7 @@ package top.roomio.app.profile
 
 import top.roomio.app.components.WatchPartyIcons
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.selection.selectable
@@ -88,6 +89,10 @@ import watchparty.sharedui.generated.resources.save_profile
 import watchparty.sharedui.generated.resources.save_profile_error
 import watchparty.sharedui.generated.resources.theme
 import watchparty.sharedui.generated.resources.your_profile
+import top.roomio.domain.profile.ThemeColor
+import top.roomio.app.theme.label
+import top.roomio.app.theme.seed
+import top.roomio.app.theme.WatchPartyLightColorScheme
 import top.roomio.app.theme.AppTheme
 import top.roomio.app.theme.LocalThemeIsDark
 import top.roomio.app.theme.WatchPartyDesignSystem
@@ -135,30 +140,47 @@ internal fun SettingsScreen(
                     onRename = { onAction(SettingsAction.NameSelected(it)) },
                     avatar = state.draftAvatar,
                 )
-                ProfileSection(
-                    number = "01",
-                    title = stringResource(Res.string.avatar),
-                    description = stringResource(Res.string.avatar_description),
-                ) {
-                    AvatarPicker(
-                        selectedAvatar = state.draftAvatar,
-                        onSelected = { onAction(SettingsAction.AvatarSelected(it)) },
-                    )
-                }
-                ProfileSection(
-                    number = "02",
-                    title = stringResource(Res.string.color_theme),
-                ) {
-                    SettingsColorGarden(state.themeColor) { onAction(SettingsAction.ColorSelected(it)) }
-                    if (state.colorSaveFailed) Text(stringResource(Res.string.color_save_error), color = MaterialTheme.colorScheme.error)
-                }
-                ProfileSection(
-                    number = "03",
-                    title = stringResource(Res.string.language),
-                    description = stringResource(Res.string.language_description),
-                    showDivider = false,
-                ) {
-                    SettingsLanguagePicker(state.draftLanguage) { onAction(SettingsAction.LanguageSelected(it)) }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val compact = maxWidth < 600.dp
+                    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 32.dp)) {
+                        if (compact) {
+                            CenteredSettingsPicker(stringResource(Res.string.avatar), ProfileAvatar.entries,
+                                state.draftAvatar, { onAction(SettingsAction.AvatarSelected(it)) }, { it.localizedLabel }) {
+                                androidx.compose.foundation.Image(painterResource(it.resource), null, Modifier.fillMaxSize())
+                            }
+                            CenteredSettingsPicker(stringResource(Res.string.color_theme), ThemeColor.entries,
+                                state.themeColor, { onAction(SettingsAction.ColorSelected(it)) }, { stringResource(it.label) }) {
+                                Box(Modifier.fillMaxSize().background(it.seed ?: WatchPartyLightColorScheme.primary))
+                            }
+                            if (state.colorSaveFailed) Text(stringResource(Res.string.color_save_error), color = MaterialTheme.colorScheme.error)
+                        } else {
+                            ProfileSection(
+                                number = "01",
+                                title = stringResource(Res.string.avatar),
+                                description = stringResource(Res.string.avatar_description),
+                            ) {
+                                AvatarPicker(
+                                    selectedAvatar = state.draftAvatar,
+                                    onSelected = { onAction(SettingsAction.AvatarSelected(it)) },
+                                )
+                            }
+                            ProfileSection(
+                                number = "02",
+                                title = stringResource(Res.string.color_theme),
+                            ) {
+                                SettingsColorGarden(state.themeColor) { onAction(SettingsAction.ColorSelected(it)) }
+                                if (state.colorSaveFailed) Text(stringResource(Res.string.color_save_error), color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        ProfileSection(
+                            number = if (compact) null else "03",
+                            title = stringResource(Res.string.language),
+                            description = stringResource(Res.string.language_description),
+                            showDivider = false,
+                        ) {
+                            SettingsLanguagePicker(state.draftLanguage) { onAction(SettingsAction.LanguageSelected(it)) }
+                        }
+                    }
                 }
             }
         }
@@ -312,7 +334,7 @@ private fun ProfileSpotlight(
 
 @Composable
 private fun ProfileSection(
-    number: String,
+    number: String?,
     title: String,
     description: String? = null,
     showDivider: Boolean = true,
@@ -323,7 +345,7 @@ private fun ProfileSection(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(
+            if (number != null) Surface(
                 modifier = Modifier.size(width = 36.dp, height = 28.dp),
                 shape = WatchPartyDesignSystem.shapes.full,
                 color = MaterialTheme.colorScheme.tertiaryContainer,

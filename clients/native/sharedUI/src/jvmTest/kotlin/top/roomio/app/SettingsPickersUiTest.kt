@@ -46,7 +46,12 @@ class SettingsPickersUiTest {
             .writeBytes(Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).encodeToData()!!.bytes)
         val colorsLabel = if (persian) "رنگ دلخواهت" else "Your colors"
         onNodeWithContentDescription(colorsLabel).performScrollTo()
-        onAllNodes(isSelectable() and hasAnyAncestor(hasContentDescription(colorsLabel))).assertCountEquals(25)
+        if (persian) {
+            onNodeWithContentDescription(colorsLabel).performScrollToIndex(24)
+            runOnIdle { assertEquals(top.roomio.domain.profile.ThemeColor.BIRCH, vm.state.value.themeColor) }
+        } else {
+            onAllNodes(isSelectable() and hasAnyAncestor(hasContentDescription(colorsLabel))).assertCountEquals(25)
+        }
         File("/tmp/watchparty-settings-integrated-${if (persian) "fa" else "en"}-colors.png")
             .writeBytes(Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).encodeToData()!!.bytes)
         val trigger = if (persian) "زبان برنامه" else "App language"
