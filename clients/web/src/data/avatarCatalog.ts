@@ -33,6 +33,7 @@ export const avatarImageById = Object.fromEntries(
 ) as Record<AvatarId, string>;
 
 export const avatarName = (id: AvatarId, language: string = 'en'): string => {
-  const label = avatarOptions.find(avatar => avatar.id === id)!.label;
+  const label = avatarOptions.find(avatar => avatar.id === id)?.label;
+  if (!label) return language === 'fa' || language === 'فارسی' ? 'آواتار سفارشی' : 'Custom avatar';
   return language === 'fa' || language === 'فارسی' ? fa[label] : label;
 };

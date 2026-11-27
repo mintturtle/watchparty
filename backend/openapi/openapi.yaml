@@ -112,7 +112,15 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/GuestSessionRequest'
+              allOf:
+              - $ref: '#/components/schemas/GuestSessionRequest'
+              - type: object
+                properties:
+                  avatarWebp:
+                    type: string
+                    format: byte
+                    maxLength: 65536
+                    description: Optional base64-encoded static 256 by 256 WebP, at most 48 KiB. Overrides avatar on save.
       responses:
         '200':
           description: Updated
@@ -127,6 +135,23 @@ paths:
                     $ref: '#/components/schemas/GuestIdentity'
         '400':
           $ref: '#/components/responses/BadRequest'
+  /v1/avatars/{avatar}:
+    get:
+      operationId: getCustomAvatar
+      summary: Fetch immutable avatar artwork by the custom ID returned in profiles, memberships and chat
+      parameters:
+      - in: path
+        name: avatar
+        required: true
+        schema: {type: string, pattern: '^custom-[0-9a-f]{24}$'}
+      responses:
+        '200':
+          description: Avatar artwork
+          content:
+            image/webp:
+              schema: {type: string, format: binary}
+        '404':
+          description: Unknown avatar
   /v1/rooms:
     post:
       tags:

@@ -106,3 +106,5 @@ Confirmed local video files — design preview requested (2026-11-13):
 Confirmed chat connection recovery (2026-11-13):
 1. Do not show the persistent chat-offline/draft banner. Users can submit messages while disconnected; each message shows Sending while waiting for connectivity and retries automatically on recovery.
 2. Bound each send/manual retry to 30 seconds, then show an individual error with Retry/Discard. Retain the original message ID/text across retries, deduplicate confirmed acceptance, and preserve newer composer drafts. Unsent messages stay in memory for the room screen lifetime only.
+
+In browser profile settings, guests can upload a photo, crop it locally and save a compact WebP as their avatar. They can switch back to a character using the same picker.

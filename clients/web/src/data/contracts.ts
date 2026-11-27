@@ -13,9 +13,19 @@ export interface PreviewDto { code: string; title: string; ownerName: string; ow
 export interface RoomEvent { topic: string; eventId: string; sequence: number; payload: { message?: ChatMessage; member?: MemberDto; present?: boolean; ownerName?: string; streamSessionId?: string; revision?: number; url?: string; sourceKind?: 'URL'|'LOCAL_FILE'; fileName?:string } }
 export interface SyncResult { requestId: string; status: 'APPLIED' | 'UNAVAILABLE'; targetPositionMs: number; serverTimeMs?: number; playing?: boolean }
 
-export const avatarId = (value: string): AvatarId => avatarOptions.some(a => a.id === value.toLowerCase()) ? value.toLowerCase() as AvatarId : 'comet';
+export function avatarId(value: string): AvatarId {
+  if (/^custom-[0-9a-f]{24}$/.test(value)) return value as AvatarId;
+  return avatarOptions.find(option => option.id === value.toLowerCase())?.id ?? 'comet';
+}
 export const identityModel = (value: IdentityDto): Identity => ({ name: value.name, avatarId: avatarId(value.avatar), language: value.language === 'fa' ? 'فارسی' : 'English' });
-export const profileBody = (value: Identity) => ({ name: value.name, avatar: value.avatarId, language: value.language === 'فارسی' ? 'fa' : 'en' });
+export function profileBody(value: Identity) {
+  const profile = { name: value.name, language: value.language === 'فارسی' ? 'fa' : 'en' };
+  const prefix = 'data:image/webp;base64,';
+  if (value.avatarId.startsWith(prefix)) {
+    return { ...profile, avatar: 'comet', avatarWebp: value.avatarId.slice(prefix.length) };
+  }
+  return { ...profile, avatar: value.avatarId };
+}
 export const previewModel = (value: PreviewDto): PartyPreview => ({ id: value.code, title: value.title, ownerName: value.ownerName, ownerPresent: value.ownerPresent, participantCount: value.participantCount, availability: value.availability === 'OPEN' ? 'available' : value.availability === 'FULL' ? 'full' : 'ended', streamStatus: value.streamState === 'ACTIVE' ? 'playing' : 'waiting' });
 export function partyModel(value: Snapshot, identityId: string): Party {
   const owner = value.members.find(m => m.isOwner);

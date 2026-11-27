@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import { LanguagePicker } from '../components/LanguagePicker';
 import { ColorPicker } from '../components/ColorPicker';
+import { AvatarUpload } from '../components/AvatarUpload';
 import { AvatarPicker } from '../components/AvatarPicker';
 import type { useThemePalette } from '../theme';
 import { useState } from 'react';
@@ -80,6 +81,7 @@ export function SettingsScreen({
               <p>{t("Pick the character friends will see.")}</p>
             </div>
           </div>
+          <AvatarUpload disabled={saving} onChange={avatarId => setDraft(current => ({ ...current, avatarId }))} />
           <AvatarPicker value={draft.avatarId} language={draft.language} disabled={saving}
             onChange={avatarId => setDraft(current => ({ ...current, avatarId }))} />
         </section>

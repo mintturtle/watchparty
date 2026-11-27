@@ -1,5 +1,6 @@
 import { t } from '../i18n';
 import { Mic, MicOff, Star } from 'lucide-react';
+import { backendUrl } from '../data/config';
 import { avatarImageById } from '../data/avatarCatalog';
 import type { AvatarId, Participant } from '../types';
 
@@ -18,15 +19,18 @@ export function Avatar({
   selected = false,
   speaking = false,
 }: AvatarProps) {
+  const uploaded = avatarId.startsWith('data:image/webp;base64,') || avatarId.startsWith('custom-');
+  const image = avatarId.startsWith('custom-') ? `${backendUrl}/v1/avatars/${avatarId}`
+    : uploaded ? avatarId : avatarImageById[avatarId];
   return (
     <span
-      className={`avatar avatar--${avatarId} avatar--${size} ${selected ? 'is-selected' : ''} ${speaking ? 'is-speaking' : ''}`}
+      className={`avatar avatar--${uploaded ? 'custom' : avatarId} avatar--${size} ${selected ? 'is-selected' : ''} ${speaking ? 'is-speaking' : ''}`}
       role="img"
       aria-label={speaking ? t('{name}, speaking', { name: label }) : label}
     >
       <img
         className="avatar__image"
-        src={avatarImageById[avatarId]}
+        src={image}
         alt=""
         aria-hidden="true"
         draggable={false}

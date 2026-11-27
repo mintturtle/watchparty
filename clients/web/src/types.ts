@@ -23,7 +23,9 @@ export type AvatarId =
   | 'prism'
   | 'echo'
   | 'spark'
-  | 'bloom';
+  | 'bloom'
+  | `custom-${string}`
+  | `data:image/webp;base64,${string}`;
 
 export interface Identity {
   name: string;

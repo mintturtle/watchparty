@@ -1,4 +1,5 @@
 import { logHandledException } from './diagnostics.ts';
+import { customAvatarId } from "./customAvatars.ts";
 import { avatarNames, persianAvatarNames } from "./avatarNames.ts";
 import { Pool } from "pg";
 import { readFile, readdir } from "node:fs/promises";
@@ -14,7 +15,7 @@ export interface Identity extends Profile {
   createdAt: string;
   updatedAt: string;
 }
-export function profile(body: unknown): Profile {
+export function profile(body: unknown, allowCustom = false): Profile {
   const data = body as Record<string, unknown> | null;
   if (
     !data ||
@@ -22,7 +23,7 @@ export function profile(body: unknown): Profile {
   )
     throw new ApiError(400, "INVALID_PROFILE");
   const avatar = (data.avatar as string).trim().toLowerCase();
-  if (!Object.hasOwn(avatarNames, avatar)) throw new ApiError(400, "INVALID_PROFILE");
+  if (!Object.hasOwn(avatarNames, avatar) && !(allowCustom && customAvatarId.test(avatar))) throw new ApiError(400, "INVALID_PROFILE");
   if (data.name !== undefined && typeof data.name !== "string") throw new ApiError(400, "INVALID_PROFILE");
   const language = (data.language as string).trim();
   const names = language === "fa" ? persianAvatarNames : avatarNames;
@@ -112,7 +113,8 @@ export function identity(row: Record<string, any>): Identity {
 export interface Identities {
   bootstrap(uid: string, initial: Profile): Promise<Identity>;
   get(uid: string): Promise<Identity>;
-  update(uid: string, value: Profile): Promise<Identity>;
+  update(uid: string, value: Profile, image?: Buffer): Promise<Identity>;
+  getAvatar?(id: string): Promise<Buffer | undefined>;
 }
 export class IdentityStore implements Identities {
   readonly db: Pool;
@@ -131,8 +133,27 @@ export class IdentityStore implements Identities {
     if (!result.rowCount) throw new ApiError(404, "IDENTITY_NOT_FOUND");
     return identity(result.rows[0]);
   }
-  async update(uid: string, value: Profile): Promise<Identity> {
-    value = profile(value);
+  async getAvatar(id: string): Promise<Buffer | undefined> {
+    const result = await this.db.query("SELECT image FROM custom_avatars WHERE id=$1", [id]);
+    return result.rows[0]?.image;
+  }
+  async update(uid: string, value: Profile, image?: Buffer): Promise<Identity> {
+    value = profile(value, true);
+    if (image) {
+      const avatar = 'custom-' + createHash('sha256').update(image).digest('hex').slice(0, 24);
+      const result = await this.db.query(
+        `WITH artwork AS (
+           INSERT INTO custom_avatars(id,image) VALUES($3,$5) ON CONFLICT DO NOTHING
+         ) UPDATE identities SET name=$2,avatar=$3,language=$4,updated_at=now() WHERE id=$1 RETURNING *`,
+        [uid, value.name, avatar, value.language, image],
+      );
+      if (!result.rowCount) throw new ApiError(404, "IDENTITY_NOT_FOUND");
+      return identity(result.rows[0]);
+    }
+    if (customAvatarId.test(value.avatar)) {
+      const exists = await this.db.query("SELECT 1 FROM custom_avatars WHERE id=$1", [value.avatar]);
+      if (!exists.rowCount) throw new ApiError(400, "INVALID_PROFILE");
+    }
     const result = await this.db.query(
       "UPDATE identities SET name=$2,avatar=$3,language=$4,updated_at=now() WHERE id=$1 RETURNING *",
       [uid, value.name, value.avatar, value.language],

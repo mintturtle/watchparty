@@ -711,3 +711,7 @@ Usage analytics send only explicit product events, a random installation identif
 ## Tap to rename a profile
 
 The profile spotlight shows a pencil beside the saved name. Confirming a name stages it alongside avatar and language changes. Saving the profile applies it. Back discards the draft. New profiles start with their localized character name. This supersedes the mandatory avatar-derived display names in DD-054 and DD-061.
+
+### Custom browser avatars
+
+Crop and encode the selected image on the device. Save commits a static 256 × 256 WebP of at most 48 KiB alongside the profile. Back discards the draft. A custom image preserves the guest’s display name. The service returns an immutable image ID using the existing avatar field so historical messages keep their original artwork.

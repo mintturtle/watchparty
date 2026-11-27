@@ -8,6 +8,7 @@ import express, {
 import type { Config } from "./config.ts";
 import type { AuthProvider, Session } from "./auth.ts";
 import type { Identities } from "./db.ts";
+import { avatarBytes, customAvatarId } from "./customAvatars.ts";
 import { profile } from "./db.ts";
 import { REFRESH_TTL_MS, type IssuedSession } from "./auth.ts";
 import { ApiError } from "./errors.ts";
@@ -125,6 +126,7 @@ export function createApplication(configuration: Config, deps: Dependencies) {
   });
   app.use((req, res, next) => {
     if (/^\/v1\/(?:rooms\/[^/]+\/)?bug-reports\/?$/.test(req.path)) return next();
+    if (req.method === "PATCH" && /^\/v1\/guest-sessions\/profile\/?$/.test(req.path)) return next();
     return express.json({ limit: "8kb", strict: true })(req, res, next);
   });
   const authenticate: RequestHandler = async (req, res, next) => {
@@ -165,6 +167,13 @@ export function createApplication(configuration: Config, deps: Dependencies) {
     res.setHeader("Cache-Control", "no-store");
     res.status(204).end();
   });
+  api.get("/avatars/:avatar", limit("avatar-read", 600), async (req, res) => {
+    const id = String(req.params.avatar);
+    const image = customAvatarId.test(id) && await deps.identities.getAvatar?.(id);
+    if (!image) throw new ApiError(404, "AVATAR_NOT_FOUND");
+    res.set("Cache-Control", "public, max-age=31536000, immutable")
+      .set("X-Content-Type-Options", "nosniff").type("image/webp").send(image);
+  });
   api.use(limit("api", 120), authenticate);
   api.get('/rooms/:roomId/chat/messages', async (req: Request, res) => {
     if (!deps.rooms) throw new ApiError(503, 'UNAVAILABLE');
@@ -191,11 +200,13 @@ export function createApplication(configuration: Config, deps: Dependencies) {
   api.patch(
     "/guest-sessions/profile",
     limit("profile", 30),
+    express.json({ limit: "68kb", strict: true }),
     async (req, res) => {
       res.json({
         identity: await deps.identities.update(
           (req as AuthenticatedRequest).session.uid,
-          profile(req.body),
+          profile(req.body, true),
+          req.body?.avatarWebp === undefined ? undefined : avatarBytes(req.body.avatarWebp),
         ),
       });
     },

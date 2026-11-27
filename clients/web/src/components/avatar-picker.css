@@ -16,3 +16,8 @@
 .spotlight-choice input:disabled + .spotlight-face { opacity: .38; cursor: default; }
 @media (max-width: 600px) { .spotlight-picker { grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--md-sys-spacing-xs); } .spotlight-face { padding: 12px 8px; } }
 @media (prefers-reduced-motion: reduce) { .spotlight-face, .spotlight-art .avatar { transition: none; } }
+
+.avatar-crop:not([hidden]) { display: grid; gap: var(--md-sys-spacing-sm); }
+.avatar-crop canvas { inline-size: min(100%, 256px); block-size: auto; justify-self: center; border-radius: 50%; background: var(--md-sys-color-surface-container); }
+.avatar-crop label { display: grid; gap: var(--md-sys-spacing-xs); }
+.avatar-crop input { width: 100%; accent-color: var(--md-sys-color-primary); }
