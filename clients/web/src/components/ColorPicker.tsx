@@ -4,7 +4,7 @@ import { t } from '../i18n';
 import { themeColors, type useThemePalette } from '../theme';
 import './color-picker.css';
 
-const colors = [{ id: 'roomio', name: 'watchparty default', seed: '#8F3B49' }, ...themeColors];
+export const colors = [{ id: 'roomio', name: 'watchparty default', seed: '#8F3B49' }, ...themeColors];
 export function ColorPicker({ palette }: { palette: ReturnType<typeof useThemePalette> }) {
   const group = useId();
   const selected = colors.find(color => color.id === palette.colorId) || colors[0];

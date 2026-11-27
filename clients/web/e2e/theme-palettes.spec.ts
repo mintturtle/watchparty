@@ -40,6 +40,8 @@ test('picker reflows for large text and RTL and supports keyboard selection', as
 
 test('storage failure keeps the palette applied with an actionable message', async ({ page }) => {
   await page.goto('/?preview=settings-populated');
+  // Inject the failure after startup so only the palette write is under test.
+  await expect(page.getByRole('radio', { name: 'Cocoa', exact: true })).toBeVisible();
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('Storage unavailable'); }; });
   await page.getByRole('radio', { name: 'Cocoa', exact: true }).check();
   await expect(page.locator('html')).toHaveAttribute('data-theme-color', 'cocoa');
