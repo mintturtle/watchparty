@@ -71,7 +71,7 @@ Confirmed Android launcher icon foundation (2026-11-11):
 2. Android launcher icon color follows the selected named theme, including restoration at app launch. The app default theme uses Shared Screen in Basil, matching the approved concept. Light/dark mode does not change the chosen icon color. Keep the saved theme if switching fails and offer Retry.
 
 Confirmed product naming (2026-11-26):
-1. Use the official name watchparty in all languages, including application text, browser metadata, launcher labels, and desktop display names.
+1. Use the official name watchparty in all languages, including application text, browser metadata, launcher labels, and desktop display names. The public landing page uses WatchParty for its brand and search and sharing metadata.
 2. The Persian home headline is «با هم ببینید». The English headline remains “Stream and chill”.
 
 

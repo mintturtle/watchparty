@@ -716,3 +716,7 @@ The profile spotlight shows a pencil beside the saved name. Confirming a name st
 ### Custom browser avatars
 
 Crop and encode the selected image on the device. Save commits a static 256 × 256 WebP of at most 48 KiB alongside the profile. Back discards the draft. A custom image preserves the guest’s display name. The service returns an immutable image ID using the existing avatar field so historical messages keep their original artwork.
+
+### Public landing page brand
+
+The English and Persian landing pages use **WatchParty** for the visible brand, search results and link previews. This scopes the exception to DD-051’s lowercase naming convention to the public landing site.

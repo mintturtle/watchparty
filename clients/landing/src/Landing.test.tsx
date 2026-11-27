@@ -1,15 +1,13 @@
-import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
+import { render } from './prerender';
 
-afterEach(() => {
-  vi.resetModules();
-  vi.unstubAllGlobals();
-});
-
-it.each(['en', 'fa'])('renders the original %s landing and product links', async (lang) => {
-  vi.stubGlobal('window', { location: { search: `?lang=${lang}` } });
-  const { default: Landing } = await import('./Landing');
-  const html = renderToStaticMarkup(<Landing />);
+it.each(['en', 'fa'] as const)('renders the original %s landing and product links', (lang) => {
+  const { head, body: html } = render(lang);
+  const canonical = 'https://watchparty.top/' + (lang === 'fa' ? 'fa/' : '');
+  expect(head).toContain('rel="canonical" href="' + canonical + '"');
+  expect(head).toContain('application/ld+json');
+  expect(head).toContain('property="og:image"');
+  expect(head).toContain(lang === 'fa' ? 'تماشای هم‌زمان' : 'Watch movies together');
   const appUrl = 'https://app.watchparty.top/' + (lang === 'fa' ? '?lang=fa' : '');
   expect(html.split(`href="${appUrl}"`)).toHaveLength(3);
   expect(html).toContain('src="/landing/saturn.webp"');

@@ -26,7 +26,8 @@ def unpack(stage, service):
                 allowed = path.parts[0] in {"assets", "fonts", "vendor"} or str(path) in {
                     "index.html", ".well-known", ".well-known/assetlinks.json"}
             elif service == "landing":
-                allowed = path.parts[0] in {"assets", "fonts", "landing"} or str(path) == "index.html"
+                allowed = path.parts[0] in {"assets", "fonts", "landing"} or str(path) in {
+                    "index.html", "fa", "fa/index.html", "robots.txt", "sitemap.xml", "watchparty-icon.png"}
             else:
                 allowed = path.parts[0] in {"server", "sql"} or str(path) in {
                     "package.json", "package-lock.json", "Dockerfile.api"}
@@ -78,7 +79,10 @@ def publish_landing(root, sha, mode):
             stage.mkdir()
             unpack(stage, "landing")
             entry = stage / "index.html"
-            if (not entry.is_file() or b'name="application-name" content="Watchparty Landing"' not in entry.read_bytes()
+            markers = (b'name="watchparty-site" content="landing"',
+                       b'name="application-name" content="Watchparty Landing"')
+            markup = entry.read_bytes() if entry.is_file() else b""
+            if (not any(marker in markup for marker in markers)
                     or not any((stage / "assets").glob("*.js"))):
                 raise ValueError("Incomplete landing release")
             if release.exists():

@@ -60,6 +60,13 @@ class LandingRelease(unittest.TestCase):
         self.run_receiver("rollback", FIRST, {})
         self.assertEqual((self.current / "assets/index-hash.js").read_text(), "first")
 
+    def test_localized_landing_and_discovery_files(self):
+        files = {**self.files, "index.html": '<meta name="watchparty-site" content="landing">',
+                 "fa/index.html": "Persian", "robots.txt": "Allow: /",
+                 "sitemap.xml": "<urlset/>", "watchparty-icon.png": "icon"}
+        self.run_receiver("deploy", FIRST, files)
+        self.assertEqual((self.current / "fa/index.html").read_text(), "Persian")
+
     def test_wrong_payload_or_service_cannot_switch_landing(self):
         self.run_receiver("deploy", FIRST)
         for files in ({"index.html": MARKUP}, {**self.files, "index.html": "Product"},

@@ -11,23 +11,23 @@ import {
   Users,
   VolumeX,
 } from "lucide-react";
-import { language, t } from "./i18n";
+import { Locale, useLandingCopy, type Language } from "./i18n";
 import s from "./Landing.module.css";
 
-const appUrl = language === "fa" ? "https://app.watchparty.top/?lang=fa" : "https://app.watchparty.top/";
-
 function Brand() {
+  const { language } = useLandingCopy();
   return (
-    <a className={s.brand} href={language === "fa" ? "/?lang=fa" : "/"}>
+    <a className={s.brand} href={language === "fa" ? "/fa/" : "/"}>
       <span aria-hidden="true">
         <Play fill="currentColor" size={20} />
       </span>
-      watchparty
+      WatchParty
     </a>
   );
 }
 
 function RoomPreview() {
+  const { t } = useLandingCopy();
   const [playing, setPlaying] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
@@ -114,7 +114,13 @@ function RoomPreview() {
   );
 }
 
-export default function Landing() {
+export default function Landing({ language = "en" }: { language?: Language }) {
+  return <Locale.Provider value={language}><LandingPage /></Locale.Provider>;
+}
+
+function LandingPage() {
+  const { language, t } = useLandingCopy();
+  const appUrl = language === "fa" ? "https://app.watchparty.top/?lang=fa" : "https://app.watchparty.top/";
   return (
     <div className={s.page}>
       <header className={s.header}>
@@ -124,7 +130,7 @@ export default function Landing() {
             {t("How it works")}
           </a>
           <a className={s.open} href={appUrl}>
-            {t("Open watchparty")} <ArrowUpRight size={17} />
+            {t("Open WatchParty")} <ArrowUpRight size={17} />
           </a>
         </nav>
       </header>
@@ -142,7 +148,7 @@ export default function Landing() {
               )}
             </p>
             <a className={s.primary} href={appUrl}>
-              <Play size={20} fill="currentColor" /> {t("Open watchparty")}
+              <Play size={20} fill="currentColor" /> {t("Open WatchParty")}
             </a>
             <small>
               <Check size={16} />
@@ -208,6 +214,9 @@ export default function Landing() {
       <footer className={s.footer}>
         <Brand />
         <div>
+          <a href={language === "en" ? "/fa/" : "/?lang=en"} lang={language === "en" ? "fa" : "en"}>
+            {language === "en" ? "فارسی" : "English"}
+          </a>
           <a href="https://images.nasa.gov/details/PIA11141">
             {t("Saturn image: NASA")}
           </a>
