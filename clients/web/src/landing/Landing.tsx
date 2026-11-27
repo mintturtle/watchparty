@@ -57,7 +57,7 @@ function RoomPreview() {
       </span>
       <div className={s.screen}>
         <div className={s.film}>
-          <img src="/landing/saturn.webp" alt={t("Saturn and its rings")} />
+          <img src="/assets/landing/saturn.webp" alt={t("Saturn and its rings")} />
           <span className={s.filmTitle}>{t("Saturn")}</span>
           {countdown && (
             <strong className={s.countdown} aria-hidden="true">
@@ -155,7 +155,7 @@ function ProductTour() {
       </div>
       <div className={s.tourFrame}>
         <img id="product-recording" width="500" height="610" loading="lazy"
-          src={`/landing/${tour.id}-${language}.${playing ? "gif" : "webp"}`}
+          src={`/assets/landing/${tour.id}-${language}.${playing ? "gif" : "webp"}`}
           alt={t(tour.alt)} />
       </div>
     </section>
