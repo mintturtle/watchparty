@@ -1,15 +1,25 @@
 import { t } from '../i18n';
 import { LanguagePicker } from '../components/LanguagePicker';
-import { ColorPicker } from '../components/ColorPicker';
+import { ColorPicker, colors } from '../components/ColorPicker';
 import { AvatarUpload } from '../components/AvatarUpload';
 import { AvatarPicker } from '../components/AvatarPicker';
 import type { useThemePalette } from '../theme';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Pencil } from 'lucide-react';
 import type { Identity } from '../types';
 import { AppBar } from '../components/AppBar';
 import { Avatar } from '../components/Avatar';
 import { Button, Dialog, IconButton, TextField } from '../components/Material';
+
+import { CenteredPicker } from '../components/CenteredPicker';
+import { avatarName, avatarOptions } from '../data/avatarCatalog';
+
+const compactQuery = '(max-width: 599px)';
+function subscribeWidth(update: () => void) {
+  const query = matchMedia(compactQuery);
+  query.addEventListener('change', update);
+  return () => query.removeEventListener('change', update);
+}
 
 interface SettingsScreenProps {
   palette: ReturnType<typeof useThemePalette>;
@@ -31,6 +41,9 @@ export function SettingsScreen({
   saving = false,
 }: SettingsScreenProps) {
   const [draft, setDraft] = useState(identity);
+  const compact = useSyncExternalStore(subscribeWidth, () => matchMedia(compactQuery).matches);
+  const avatarIds: Identity['avatarId'][] = avatarOptions.map(option => option.id);
+  if (!avatarIds.includes(draft.avatarId)) avatarIds.unshift(draft.avatarId);
   const [pendingName, setPendingName] = useState<string | null>(null);
   const name = pendingName?.trim() ?? '';
   const validName = name.length > 0 && [...name].length <= 48;
@@ -81,9 +94,13 @@ export function SettingsScreen({
               <p>{t("Pick the character friends will see.")}</p>
             </div>
           </div>
+          {compact && <CenteredPicker title={t('Avatar')} value={draft.avatarId} disabled={saving}
+            options={avatarIds.map(id => ({ id, name: avatarName(id, draft.language),
+              art: <Avatar avatarId={id} label={avatarName(id, draft.language)} size="large" /> }))}
+            onChange={avatarId => setDraft(current => ({ ...current, avatarId }))} />}
           <AvatarUpload disabled={saving} onChange={avatarId => setDraft(current => ({ ...current, avatarId }))} />
-          <AvatarPicker value={draft.avatarId} language={draft.language} disabled={saving}
-            onChange={avatarId => setDraft(current => ({ ...current, avatarId }))} />
+          {!compact && <AvatarPicker value={draft.avatarId} language={draft.language} disabled={saving}
+            onChange={avatarId => setDraft(current => ({ ...current, avatarId }))} />}
         </section>
 
         <section className="form-section" aria-labelledby="color-heading">
@@ -91,7 +108,10 @@ export function SettingsScreen({
             <span>02</span>
             <div><h2 id="color-heading">{t("Color theme")}</h2></div>
           </div>
-          <ColorPicker palette={palette} />
+          {compact ? <CenteredPicker title={t('Color theme')} value={palette.colorId} onChange={palette.selectColor}
+            options={colors.map(color => ({ id: color.id, name: t(color.name),
+              art: <span className="swatch" style={{ backgroundColor: color.seed }} /> }))} />
+            : <ColorPicker palette={palette} />}
           {palette.saveFailed && <p role="alert">{t("Color applied for now. Couldn’t remember it on this device. Select it again to retry.")}</p>}
         </section>
 
