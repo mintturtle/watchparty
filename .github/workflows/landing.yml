@@ -1,0 +1,64 @@
+name: Landing
+on:
+  pull_request:
+    branches: [main]
+    paths: ['clients/landing/**', '.github/workflows/landing.yml', 'scripts/ci/send-release.sh', 'backend/deploy/ci-receive.py', 'backend/deploy/tests/landing-receive.py']
+  push:
+    branches: [main]
+    paths: ['clients/landing/**', '.github/workflows/landing.yml']
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the landing page after testing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Landing build and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/landing
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.18.1
+          cache: npm
+          cache-dependency-path: clients/landing/package-lock.json
+      - name: Verify landing release and rollback
+        working-directory: .
+        run: python3 backend/deploy/tests/landing-receive.py
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: tar -czf "$RUNNER_TEMP/landing.tgz" -C dist .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: landing
+          path: ${{ runner.temp }}/landing.tgz
+          if-no-files-found: error
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production-landing
+    concurrency: production-landing
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: landing
+      - name: Check host or deploy tested landing page
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          MODE: ${{ (github.event_name == 'push' || inputs.deploy) && 'deploy' || 'check' }}
+        run: bash scripts/ci/send-release.sh "$MODE" < landing.tgz

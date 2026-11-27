@@ -5,12 +5,14 @@ guest sessions (DD-028). The manual deployment script `scripts/deploy.sh` builds
 `backend/docker-compose.yml` and `backend/deploy-aws.md` describe the retired
 Go/LiveKit stack and must not be used for this deployment. The unused stock WatchParty server/UI is retired too.
 
-Production site/API: `https://watchparty.top`.
+The landing page is served at `https://www.watchparty.top` and `https://watchparty.top`.
+The browser product runs at `https://app.watchparty.top`. The API, Android App Links
+association file and APK downloads remain at `https://watchparty.top`. Existing
+browser invites on the apex forward to the app with their query intact.
 The current SSH address and password are stored only in Git-ignored local files
 `clients/native/.local-server/ip` and `clients/native/.local-server/password`.
-Caddy serves the browser build and proxies `/v1/*`, `/socket.io/*`, `/healthz`,
-and `/readyz` to the internal API. `www.watchparty.top` redirects to the primary
-site. `relay.watchparty.top` provides authenticated TURN on UDP/TCP 3478, TLS TCP
+Caddy proxies the apex paths `/v1/*`, `/socket.io/*`, `/healthz` and `/readyz`
+to the internal API. `relay.watchparty.top` provides authenticated TURN on UDP/TCP 3478, TLS TCP
 5349, TLS TCP 443 through HAProxy SNI routing, and configurable UDP relay ports
 (default 49160–65535). DNS records are DNS-only. Allow those ports
 plus TCP 80/443 and administrative SSH. PostgreSQL/API have no public ports.
@@ -20,7 +22,12 @@ plus TCP 80/443 and administrative SSH. PostgreSQL/API have no public ports.
 - `/opt/watchparty/releases/<release>/`: API source subset, static assets in `web/`,
   Compose, Caddyfile, TURN launcher, and `release.json` with exact file checksums,
   Git SHAs, and an explicit indication of uncommitted source changes.
-- `/opt/watchparty/current`: symlink to the active release.
+- `/opt/watchparty/current`: symlink to the active product/backend release.
+- `/opt/watchparty/landing/`: independent landing releases with an atomic `current`
+  symlink. For a different production root, set `LANDING_DIRECTORY` in the
+  protected Compose environment to the absolute `landing` directory under the
+  root configured in the landing SSH receiver. Caddy mounts this stable parent
+  read-only at `/landing-site` and serves `/landing-site/current`.
 - `/opt/watchparty/.env`: server-only database/TURN configuration, mode 0600. Each
   release links `.env` here. Set `SITE_DOMAIN=watchparty.top`,
   `TURN_DOMAIN=relay.watchparty.top`, and `PUBLIC_IP` to the server public IPv4 address.
@@ -28,7 +35,7 @@ plus TCP 80/443 and administrative SSH. PostgreSQL/API have no public ports.
 - No backup directory, database dumps, or scheduled snapshots are maintained (stakeholder decision, November 11, 2026).
 
 The API requires `DATABASE_URL` and `AUTH_ALLOWED_ORIGINS`; Compose sets the latter
-to exactly `https://${SITE_DOMAIN}`. Browser session mutations require that Origin
+to `https://${SITE_DOMAIN}` and `https://app.${SITE_DOMAIN}`. Browser session mutations require an allowed Origin
 and `X-Roomio-Client: browser`. Production uses the host-only
 `__Host-roomio-refresh` HttpOnly/Secure/SameSite=Strict cookie. Native requests use
 JSON refresh credentials. No Firebase configuration, Admin credential mount,
@@ -48,10 +55,17 @@ and by release activation. This does not remove the live PostgreSQL volume.
 
 ## Build and coordinated cutover
 
-Use Node 24.18.1/npm 11.16.0. Run `npm test` and `npm run build` in `clients/web`; no
-Firebase environment variables are needed. Production uses relative API and
-Socket.IO URLs (`VITE_BACKEND_URL` empty). Native clients use
-`https://watchparty.top`. Copy only `clients/web/dist/` into the release's `web/`.
+Use Node 24.18.1/npm 11.16.0. Run `npm ci`, `npm test` and `npm run build`
+in each client directory. For a manual production browser build set
+`VITE_BACKEND_URL=https://watchparty.top` so API, Socket.IO and voice signaling
+use the same apex origin as installed clients and existing guest cookies. Copy
+`clients/web/dist/` into the product release’s `web/`.
+
+The **Landing** GitHub Actions workflow builds `clients/landing/dist/` and deploys
+it through its own `production-landing` environment and forced receiver. The
+**Website** workflow builds the browser app with the production backend URL and
+deploys through `production-web`. For manual checks and landing rollback, see
+[WatchParty releases](../../.github/RELEASING.md).
 
 Public signed Android APKs live in `web/downloads/`, using versioned filenames
 such as `roomio-1.1.0-6.apk` and matching `.sha256` files. Verify the release
@@ -208,7 +222,8 @@ Run this from the repository root with the pinned Caddy/HAProxy images and a
 local `postgres:17-alpine` image available. It creates a separate PostgreSQL/API
 fixture and a self-signed local certificate; it never uses the deployed database
 or protected environment. It refuses an existing network overlapping the
-production subnet. Local ports 18080/18443/19443 must be free. The fixture
+production subnet. Local ports 18080/18443/19443 must be free. Add `--routes-only` to verify host routing,
+invite redirects, the storage migration bridge, downloads and app-origin API preflight. The fixture
 checks distinct actual TCP source addresses survive as API forwarded addresses,
 one exhausted guest rate bucket does not block another client, forged forwarded
 headers do not bypass that bucket, and untrusted PROXY headers are rejected.

@@ -31,7 +31,7 @@ services:
       PORT: '8080'
       DATABASE_URL: postgresql://${POSTGRES_USER:-watchparty}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-watchparty}
       SOCKET_NAMESPACE_PREFIX: ${SOCKET_NAMESPACE_PREFIX:-watchparty}
-      AUTH_ALLOWED_ORIGINS: https://${SITE_DOMAIN:?required}
+      AUTH_ALLOWED_ORIGINS: https://${SITE_DOMAIN:?required},https://app.${SITE_DOMAIN:?required}
       TRUSTED_PROXIES: 172.30.55.254/32
       TURN_URLS: turn:${TURN_DOMAIN}:3478?transport=udp,turn:${TURN_DOMAIN}:3478?transport=tcp,turns:${TURN_DOMAIN}:5349?transport=tcp,turns:${TURN_DOMAIN}:443?transport=tcp
       TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:?required}
@@ -54,6 +54,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./web:/srv:ro
+      - ${LANDING_DIRECTORY:-/opt/watchparty/landing}:/landing-site:ro
       - caddy_data:/data
       - caddy_config:/config
     networks:

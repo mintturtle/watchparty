@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>watchparty</title>
+<script>
+  // This page lives on the original storage origin and is embedded once by the new app.
+  const app = 'https://app.watchparty.top';
+  const type = 'watchparty-preferences-v1';
+  window.addEventListener('message', event => {
+    if (location.origin !== 'https://watchparty.top' || window.parent === window ||
+        event.origin !== app || event.source !== window.parent || event.data !== type) return;
+    let values = null;
+    try {
+      const keys = ['roomio-backend-session-v1', 'roomio-auth-format', 'roomio-language',
+        'roomio-theme', 'roomio-theme-color', 'roomio-last-room', 'roomio-last-owned-code'];
+      values = Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)]));
+    } catch {
+      // Storage denied is different from a new visitor with an empty store.
+    }
+    window.parent.postMessage({ type, values }, app);
+  });
+</script>

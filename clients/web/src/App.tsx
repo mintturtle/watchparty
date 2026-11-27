@@ -30,7 +30,6 @@ function lazyPage(load: () => Promise<{ default: ComponentType }>) {
 }
 
 const LocalFileDesigns = lazyPage(() => import('./designs/LocalFileDesigns'));
-const Landing = lazyPage(() => import('./landing/Landing'));
 const LiveApp = lazyPage(() => import('./LiveApp'));
 const AndroidDownloadDesigns = lazyPage(() => import('./designs/AndroidDownloadDesigns'));
 const BugReportDesigns = lazyPage(() => import('./designs/BugReportDesigns'));
@@ -46,7 +45,6 @@ export function App() {
     document.documentElement.dir = language === 'fa' || new URLSearchParams(location.search).get('dir') === 'rtl' ? 'rtl' : 'ltr';
   }, [language]);
   const preview = new URLSearchParams(location.search).get('preview');
-  if (location.pathname.replace(/\/$/, '') === '/welcome') return <Suspense fallback={<LoadingIndicator label={t('Loading')} />}><Landing /></Suspense>;
   if (preview === 'local-file') return <Suspense fallback={<LoadingIndicator label={t('Loading')} />}><LocalFileDesigns /></Suspense>;
   if (preview === 'sync-waiting') return <Suspense fallback={<div className="preview-loading"><LoadingIndicator expressive label={t("Opening designs")} /></div>}><SyncWaitingDesigns /></Suspense>;
   if (preview === 'sync') return <Suspense fallback={<div className="preview-loading"><LoadingIndicator expressive label={t("Opening designs")} /></div>}><SyncDesigns /></Suspense>;

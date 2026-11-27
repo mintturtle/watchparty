@@ -1,3 +1,4 @@
+import { backendUrl } from './config'
 import { logHandledException } from './sessionLog';
 import { diagnosticEvent, diagnosticError } from './sessionLog'
 import { io, type Socket } from 'socket.io-client'
@@ -298,7 +299,7 @@ export class MeshVoice {
     }
     this.descriptor = descriptor; this.rosterReady = false
     this.socket?.removeAllListeners(); this.socket?.disconnect()
-    const origin = (import.meta.env.VITE_BACKEND_URL || window.location.origin).replace(/\/$/, '')
+    const origin = backendUrl || window.location.origin
     const socket = io(`${origin}${descriptor.namespace}`, {
       path: '/socket.io/', transports: ['websocket'], reconnection: false, forceNew: true,
       autoConnect: false, auth: { ticket: descriptor.ticket, protocolVersion: 4 },

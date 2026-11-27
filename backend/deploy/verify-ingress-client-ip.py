@@ -21,6 +21,7 @@ import uuid
 parser = argparse.ArgumentParser()
 parser.add_argument('--api-image', default='watchparty-api:20261105-voice-v4-rc2')
 parser.add_argument('--postgres-image', default='postgres:17-alpine')
+parser.add_argument('--routes-only', action='store_true', help='Check site routing, downloads and API compatibility only')
 parser.add_argument('--output', default='/tmp/watchparty-ingress-client-ip-result.json')
 args = parser.parse_args()
 repo = pathlib.Path(__file__).resolve().parents[2]
@@ -44,17 +45,53 @@ def run_container(kind, argv):
     command(['docker', 'run', '-d', '--name', names[kind], '--label', 'watchparty.fixture=' + run_id, *argv])
     created.append(kind)
 
-def request(source, path, *, method='GET', forged_xff=None):
+def request(source, path, *, method='GET', forged_xff=None, host='watchparty.top', origin='https://watchparty.top', read_body=False):
     raw = socket.create_connection(('127.0.0.1', 19443), timeout=5, source_address=(source, 0))
-    with tls.wrap_socket(raw, server_hostname='watchparty.top') as connection:
+    with tls.wrap_socket(raw, server_hostname=host) as connection:
         body = json.dumps({'name': 'Ingress fixture', 'avatar': 'moon', 'language': 'en'}).encode() if method == 'POST' else b''
-        headers = ['Host: watchparty.top', 'Connection: close', 'Origin: https://watchparty.top', 'X-Roomio-Client: browser']
+        headers = ['Host: ' + host, 'Connection: close', 'Origin: ' + origin, 'X-Roomio-Client: browser']
+        if method == 'OPTIONS':
+            headers += ['Access-Control-Request-Method: POST', 'Access-Control-Request-Headers: content-type,x-roomio-client']
         if forged_xff: headers.append('X-Forwarded-For: ' + forged_xff)
         if body: headers += ['Content-Type: application/json', 'Content-Length: ' + str(len(body))]
         connection.sendall((method + ' ' + path + ' HTTP/1.1\r\n' + '\r\n'.join(headers) + '\r\n\r\n').encode() + body)
         response = http.client.HTTPResponse(connection); response.begin()
         data = response.read()  # Guest tokens/cookies are deliberately not persisted.
-        return response.status, dict(response.getheaders()), json.loads(data) if path == '/__echo' and response.status == 200 else None
+        payload = data if read_body else None
+        if path == '/__echo' and response.status == 200:
+            payload = json.loads(data)
+        return response.status, dict(response.getheaders()), payload
+
+
+def verify_domain_routes():
+    apex = 'watchparty.top'
+    app = 'app.' + apex
+    www = 'www.' + apex
+    for host, path, expected in (
+        (apex, '/', b'Landing'), (www, '/', b'Landing'), (app, '/', b'App'),
+        (apex, '/assets/landing.js', b'Landing asset'), (apex, '/assets/prior.js', b'Prior app asset'),
+        (www, '/assets/landing.js', b'Landing asset'), (app, '/assets/prior.js', b'Prior app asset'),
+        (apex, '/downloads/latest.apk', b'APK'), (apex, '/.well-known/assetlinks.json', b'[]'),
+    ):
+        status, _, data = request('127.0.0.2', path, host=host, read_body=True)
+        assert (status, data) == (200, expected), (host, path, status)
+    for host, path, status, target in (
+        (apex, '/?invite=ABC12345&lang=fa', 302, 'https://' + app + '/?invite=ABC12345&lang=fa'),
+        (www, '/?invite=ABC12345', 302, 'https://' + app + '/?invite=ABC12345'),
+        (app, '/welcome', 302, 'https://' + www + '/'),
+        (www, '/downloads/latest.apk', 307, 'https://' + apex + '/downloads/latest.apk'),
+        (app, '/downloads/latest.apk', 307, 'https://' + apex + '/downloads/latest.apk'),
+    ):
+        actual, headers, _ = request('127.0.0.2', path, host=host)
+        assert (actual, headers.get('Location')) == (status, target), (host, path, actual, headers.get('Location'))
+    status, headers, body = request('127.0.0.2', '/assets/restore-app-v1.html', read_body=True)
+    assert (status, body, headers.get('Cache-Control')) == (200, b'Bridge', 'no-store')
+    assert headers.get('Content-Security-Policy') == 'frame-ancestors https://' + app
+    status, headers, _ = request('127.0.0.2', '/v1/guest-sessions/refresh', method='OPTIONS', origin='https://' + app)
+    assert status == 204, status
+    assert headers.get('Access-Control-Allow-Origin') == 'https://' + app
+    assert headers.get('Access-Control-Allow-Credentials') == 'true'
+    assert request('127.0.0.2', '/readyz')[0] == 200
 
 try:
     networks = command(['docker', 'network', 'ls', '--quiet']).splitlines()
@@ -65,10 +102,25 @@ try:
                     raise RuntimeError('Refusing to overlap an existing Docker network; do not run on a production host')
     for image in [args.api_image, args.postgres_image, caddy_image, haproxy_image]:
         command(['docker', 'image', 'inspect', '--format', '{{.Id}}', image])
-    command(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=watchparty.top', '-addext', 'subjectAltName=DNS:watchparty.top,DNS:relay.watchparty.top,DNS:www.watchparty.top', '-keyout', str(fixture / 'key.pem'), '-out', str(fixture / 'cert.pem')])
+    command(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=watchparty.top', '-addext', 'subjectAltName=DNS:watchparty.top,DNS:relay.watchparty.top,DNS:www.watchparty.top,DNS:app.watchparty.top', '-keyout', str(fixture / 'key.pem'), '-out', str(fixture / 'cert.pem')])
     caddy = (repo / 'backend/deploy/Caddyfile').read_text()
     caddy = caddy.replace('{\n', '{\n    auto_https disable_certs\n', 1)
-    caddy = caddy.replace('{$SITE_DOMAIN} {', '{$SITE_DOMAIN} {\n    tls /tls/cert.pem /tls/key.pem\n    @echo path /__echo\n    handle @echo {\n        reverse_proxy api:8082\n    }', 1)
+    caddy = caddy.replace('\n{$SITE_DOMAIN} {', '\n{$SITE_DOMAIN} {\n    tls /tls/cert.pem /tls/key.pem\n    @echo path /__echo\n    handle @echo {\n        reverse_proxy api:8082\n    }', 1)
+    for host in ('app.', 'www.'):
+        site = '\n' + host + '{$SITE_DOMAIN} {'
+        assert site in caddy
+        caddy = caddy.replace(site, site + '\n    tls /tls/cert.pem /tls/key.pem', 1)
+    site_files = {
+        'web/index.html': 'App', 'web/assets/prior.js': 'Prior app asset',
+        'web/assets/restore-app-v1.html': 'Bridge', 'web/downloads/latest.apk': 'APK',
+        'web/.well-known/assetlinks.json': '[]', 'landing/releases/fixture/index.html': 'Landing',
+        'landing/releases/fixture/assets/landing.js': 'Landing asset',
+    }
+    for filename, content in site_files.items():
+        path = fixture / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    (fixture / 'landing/current').symlink_to('releases/fixture')
     acme = '    tls {\n        issuer acme {\n            disable_tlsalpn_challenge\n        }\n    }'
     assert acme in caddy
     caddy = caddy.replace(acme, '    tls /tls/cert.pem /tls/key.pem', 1)
@@ -81,14 +133,14 @@ try:
     while subprocess.run(['docker', 'exec', names['postgres'], 'pg_isready', '-U', 'watchparty', '-d', 'watchparty_ingress'], capture_output=True).returncode:
         if time.monotonic() > deadline: raise RuntimeError('Fixture PostgreSQL did not become ready')
         time.sleep(0.2)
-    run_container('api', ['--network', network, '--network-alias', 'api', '--ip', '172.30.55.3', '--env', 'DATABASE_URL=postgres://watchparty:local-ingress-fixture-only@postgres:5432/watchparty_ingress', '--env', 'AUTH_ALLOWED_ORIGINS=https://watchparty.top', '--env', 'TRUSTED_PROXIES=172.30.55.254/32', '--env', 'TURN_URLS=turn:relay.watchparty.top:3478?transport=udp', '--env', 'TURN_SHARED_SECRET=local-ingress-fixture-secret-at-least-32-bytes', args.api_image])
+    run_container('api', ['--network', network, '--network-alias', 'api', '--ip', '172.30.55.3', '--env', 'DATABASE_URL=postgres://watchparty:local-ingress-fixture-only@postgres:5432/watchparty_ingress', '--env', 'AUTH_ALLOWED_ORIGINS=https://watchparty.top,https://app.watchparty.top', '--env', 'TRUSTED_PROXIES=172.30.55.254/32', '--env', 'TURN_URLS=turn:relay.watchparty.top:3478?transport=udp', '--env', 'TURN_SHARED_SECRET=local-ingress-fixture-secret-at-least-32-bytes', args.api_image])
     echo = "require('node:http').createServer((req,res)=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify({forwardedFor:req.headers['x-forwarded-for'],remoteAddress:req.socket.remoteAddress}))}).listen(8082,'0.0.0.0')"
     command(['docker', 'exec', '-d', names['api'], 'node', '-e', echo])
     deadline = time.monotonic() + 30
     while subprocess.run(['docker', 'exec', names['api'], 'node', '-e', "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], capture_output=True).returncode:
         if time.monotonic() > deadline: raise RuntimeError('Fixture API did not become ready')
         time.sleep(0.2)
-    run_container('caddy', ['--network', network, '--ip', '172.30.55.254', '--publish', '127.0.0.1:18443:443', '--publish', '127.0.0.1:18080:80', '--env', 'SITE_DOMAIN=watchparty.top', '--env', 'TURN_DOMAIN=relay.watchparty.top', '--volume', str(fixture / 'Caddyfile') + ':/etc/caddy/Caddyfile:ro', '--volume', str(fixture) + ':/tls:ro', '--volume', str(repo / 'clients/web/dist') + ':/srv:ro', caddy_image])
+    run_container('caddy', ['--network', network, '--ip', '172.30.55.254', '--publish', '127.0.0.1:18443:443', '--publish', '127.0.0.1:18080:80', '--env', 'SITE_DOMAIN=watchparty.top', '--env', 'TURN_DOMAIN=relay.watchparty.top', '--volume', str(fixture / 'Caddyfile') + ':/etc/caddy/Caddyfile:ro', '--volume', str(fixture) + ':/tls:ro', '--volume', str(fixture / 'web') + ':/srv:ro', '--volume', str(fixture / 'landing') + ':/landing-site:ro', caddy_image])
     run_container('haproxy', ['--network', 'host', '--user', '0:0', '--env', 'TURN_DOMAIN=relay.watchparty.top', '--volume', str(fixture / 'haproxy.cfg') + ':/usr/local/etc/haproxy/haproxy.cfg:ro', haproxy_image])
     tls = ssl.create_default_context(cafile=str(fixture / 'cert.pem'))
     deadline = time.monotonic() + 20
@@ -99,6 +151,10 @@ try:
         except (OSError, http.client.HTTPException): pass
         if time.monotonic() > deadline: raise RuntimeError('Fixture TLS ingress did not become ready')
         time.sleep(0.2)
+    verify_domain_routes()
+    if args.routes_only:
+        print('PASS: landing, app, legacy assets, downloads, Android links, invitation redirects, storage bridge and credentialed API origin')
+        raise SystemExit(0)
     echo_b = request('127.0.0.3', '/__echo')
     assert echo_a[2]['forwardedFor'] == '127.0.0.2', echo_a[2]
     assert echo_b[2]['forwardedFor'] == '127.0.0.3', echo_b[2]

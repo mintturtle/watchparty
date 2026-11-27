@@ -12,12 +12,14 @@ import {
   Users,
   VolumeX,
 } from "lucide-react";
-import { t, useLanguage } from "../i18n";
+import { language, t } from "./i18n";
 import s from "./Landing.module.css";
+
+const appUrl = language === "fa" ? "https://app.watchparty.top/?lang=fa" : "https://app.watchparty.top/";
 
 function Brand() {
   return (
-    <a className={s.brand} href="/welcome">
+    <a className={s.brand} href={language === "fa" ? "/?lang=fa" : "/"}>
       <span aria-hidden="true">
         <Play fill="currentColor" size={20} />
       </span>
@@ -57,7 +59,7 @@ function RoomPreview() {
       </span>
       <div className={s.screen}>
         <div className={s.film}>
-          <img src="/assets/landing/saturn.webp" alt={t("Saturn and its rings")} />
+          <img src="/landing/saturn.webp" alt={t("Saturn and its rings")} />
           <span className={s.filmTitle}>{t("Saturn")}</span>
           {countdown && (
             <strong className={s.countdown} aria-hidden="true">
@@ -129,7 +131,6 @@ const tours = [
 ] as const;
 
 function ProductTour() {
-  const language = useLanguage();
   const [selected, setSelected] = useState(0);
   const [playing, setPlaying] = useState(false);
   const tour = tours[selected];
@@ -155,7 +156,7 @@ function ProductTour() {
       </div>
       <div className={s.tourFrame}>
         <img id="product-recording" width="500" height="610" loading="lazy"
-          src={`/assets/landing/${tour.id}-${language}.${playing ? "gif" : "webp"}`}
+          src={`/landing/${tour.id}-${language}.${playing ? "gif" : "webp"}`}
           alt={t(tour.alt)} />
       </div>
     </section>
@@ -171,7 +172,7 @@ export default function Landing() {
           <a className={s.howLink} href="#how-it-works">
             {t("How it works")}
           </a>
-          <a className={s.open} href="/">
+          <a className={s.open} href={appUrl}>
             {t("Open watchparty")} <ArrowUpRight size={17} />
           </a>
         </nav>
@@ -189,7 +190,7 @@ export default function Landing() {
                 "Bring a movie link and your favorite people. Count down together, then hear every reaction on voice.",
               )}
             </p>
-            <a className={s.primary} href="/">
+            <a className={s.primary} href={appUrl}>
               <Play size={20} fill="currentColor" /> {t("Open watchparty")}
             </a>
             <small>

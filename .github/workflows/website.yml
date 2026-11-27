@@ -4,7 +4,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths: ['clients/web/**']
+    paths: ['clients/web/**', '.github/workflows/website.yml']
   workflow_dispatch:
     inputs:
       deploy:
@@ -33,6 +33,7 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
+          VITE_BACKEND_URL: https://watchparty.top
           VITE_APP_BUILD: ${{ github.sha }}
           VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
           VITE_POSTHOG_TOKEN: ${{ vars.VITE_POSTHOG_TOKEN }}

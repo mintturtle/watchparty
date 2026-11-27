@@ -14,28 +14,106 @@
     }
 }
 
-{$SITE_DOMAIN} {
+(site_headers) {
     encode zstd gzip
     header {
         X-Content-Type-Options nosniff
         Referrer-Policy strict-origin-when-cross-origin
         Permissions-Policy "camera=(), microphone=(self)"
     }
+}
+
+(product_files) {
+    root * /srv
+    @immutable path /assets/*
+    header @immutable Cache-Control "public, max-age=31536000, immutable"
+    @document path / /index.html
+    header @document Cache-Control "no-cache"
+    try_files {path} /index.html
+    file_server
+}
+
+(landing_files) {
+    root * /landing-site/current
+    header Cache-Control "no-cache"
+    file_server
+}
+
+app.{$SITE_DOMAIN} {
+    import site_headers
+    @discovery path /welcome /welcome/
+    redir @discovery https://www.{$SITE_DOMAIN}/ 302
+    @public path /downloads/* /.well-known/assetlinks.json
+    redir @public https://{$SITE_DOMAIN}{uri} 307
+    handle {
+        import product_files
+    }
+}
+
+{$SITE_DOMAIN} {
+    import site_headers
     @backend path /v1 /v1/* /socket.io /socket.io/* /healthz /readyz
     handle @backend {
         reverse_proxy api:8080
     }
-    handle {
+    @invite {
+        path /
+        query invite=*
+    }
+    handle @invite {
+        redir https://app.{$SITE_DOMAIN}{uri} 302
+    }
+    @bridge path /assets/restore-app-v1.html
+    handle @bridge {
         root * /srv
-        header /downloads/latest.apk Cache-Control "no-store"
-        @assets path /assets/*
-        header @assets Cache-Control "public, max-age=31536000, immutable"
-        @entry path / /index.html
-        header @entry Cache-Control "no-cache"
-        try_files {path} /index.html
+        header Cache-Control "no-store"
+        header Content-Security-Policy "frame-ancestors https://app.{$SITE_DOMAIN}"
         file_server
     }
+    @public path /downloads/* /.well-known/assetlinks.json
+    handle @public {
+        root * /srv
+        header Cache-Control "no-cache"
+        file_server
+    }
+    @welcome path /welcome /welcome/
+    handle @welcome {
+        redir https://www.{$SITE_DOMAIN}/ 302
+    }
+    # Old tabs may still request product chunks after the public homepage switches.
+    @landingAsset {
+        path /assets/* /fonts/*
+        file {
+            root /landing-site/current
+        }
+    }
+    handle @landingAsset {
+        import landing_files
+    }
+    @oldAssets path /assets/* /fonts/* /vendor/*
+    handle @oldAssets {
+        root * /srv
+        file_server
+    }
+    handle {
+        import landing_files
+    }
 }
+
+www.{$SITE_DOMAIN} {
+    import site_headers
+    @invite {
+        path /
+        query invite=*
+    }
+    redir @invite https://app.{$SITE_DOMAIN}{uri} 302
+    @legacy path /downloads/* /.well-known/assetlinks.json
+    redir @legacy https://{$SITE_DOMAIN}{uri} 307
+    @welcome path /welcome /welcome/
+    redir @welcome / 302
+    import landing_files
+}
+
 {$TURN_DOMAIN} {
     tls {
         issuer acme {
@@ -43,8 +121,4 @@
         }
     }
     respond "watchparty TURN relay" 200
-}
-
-www.watchparty.top {
-    redir https://watchparty.top{uri} permanent
 }

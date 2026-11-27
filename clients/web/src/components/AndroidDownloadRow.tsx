@@ -1,8 +1,9 @@
+import { publicLinkOrigin } from '../data/config';
 import { t } from '../i18n';
 import { ArrowDownToLine, Smartphone } from 'lucide-react';
 import './android-download-row.css';
 
-export const androidDownloadUrl = '/downloads/latest.apk';
+export const androidDownloadUrl = publicLinkOrigin + '/downloads/latest.apk';
 
 export function AndroidDownloadRow() {
   return (

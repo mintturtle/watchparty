@@ -1,0 +1,24 @@
+:root {
+  --md-ref-typeface-brand: "Pofak", Tahoma, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  margin: 0;
+}
+
+button {
+  font: inherit;
+}
+
+h1, h2, h3, p {
+  margin: 0;
+}
+
+h1, h2, h3, strong {
+  overflow-wrap: anywhere;
+}

@@ -2,6 +2,7 @@ import { logHandledException } from './sessionLog';
 import { diagnosticEvent, diagnosticError, nextOperationId } from './sessionLog';
 import { avatarName, avatarOptions } from './avatarCatalog';
 import type { IdentityDto } from './contracts';
+import { restoreOriginPreferences } from './originMigration';
 import { backendUrl } from './config';
 import { ApiError } from './errors';
 
@@ -94,6 +95,10 @@ async function obtain(force: boolean): Promise<GuestSession> {
       // Only a genuinely new browser without a cookie may register automatically.
       if (established || current || !(error instanceof ApiError) || error.code !== 'UNAUTHENTICATED') throw error;
     }
+    // If the legacy origin is unavailable we cannot yet distinguish a fresh browser
+    // from a returning guest whose refresh cookie is missing. Retry before signup.
+    if (!await restoreOriginPreferences()) throw new ApiError('AUTH_UNAVAILABLE', 503);
+    if (localStorage.getItem(establishedKey)) throw new ApiError('UNAUTHENTICATED', 401);
     if (!initialProfile) {
       const saved = localStorage.getItem(initialProfileKey);
       if (saved) {

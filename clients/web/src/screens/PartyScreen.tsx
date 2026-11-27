@@ -1,3 +1,4 @@
+import { publicLinkOrigin } from '../data/config';
 import { logHandledException } from '../data/sessionLog';
 import type { GroupSyncUi } from '../components/useGroupSync';
 import { t } from '../i18n';
@@ -171,8 +172,7 @@ export function PartyScreen({
   // Ownership is stable while realtime presence is still connecting or recovering.
   const isOwner = party.role === 'owner';
   const inviteLink = useMemo(() => {
-    const url = new URL(window.location.href);
-    url.search = '';
+    const url = new URL('/', publicLinkOrigin || window.location.origin);
     url.searchParams.set('invite', party.code || party.id);
     return url.toString();
   }, [party.id, party.code]);

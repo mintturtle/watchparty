@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Forced SSH command. Install root-owned; pass the service and production root locally."""
 import fcntl
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,8 @@ def unpack(stage, service):
             if service == "web":
                 allowed = path.parts[0] in {"assets", "fonts", "vendor"} or str(path) in {
                     "index.html", ".well-known", ".well-known/assetlinks.json"}
+            elif service == "landing":
+                allowed = path.parts[0] in {"assets", "fonts", "landing"} or str(path) == "index.html"
             else:
                 allowed = path.parts[0] in {"server", "sql"} or str(path) in {
                     "package.json", "package-lock.json", "Dockerfile.api"}
@@ -55,6 +58,42 @@ def website(stage, current, activate):
         if activate:
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
             os.replace(source, target)
+
+def publish_landing(root, sha, mode):
+    # This stable, root-owned directory is bind-mounted in Caddy. Switch a
+    # relative link inside it so readers see one complete, immutable release.
+    site = root / "landing"
+    releases = site / "releases"
+    release = releases / sha
+    if release.resolve() != release:
+        raise ValueError("Unexpected symlink in landing releases")
+    if mode == "rollback" and not release.is_dir():
+        raise ValueError("Unknown landing release")
+
+    releases.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".ci-", dir=site) as temp:
+        temp = Path(temp)
+        if mode != "rollback":
+            stage = temp / "payload"
+            stage.mkdir()
+            unpack(stage, "landing")
+            entry = stage / "index.html"
+            if (not entry.is_file() or b'name="application-name" content="Watchparty Landing"' not in entry.read_bytes()
+                    or not any((stage / "assets").glob("*.js"))):
+                raise ValueError("Incomplete landing release")
+            if release.exists():
+                expected = {p.relative_to(stage) for p in stage.rglob("*") if p.is_file()}
+                existing = {p.relative_to(release) for p in release.rglob("*") if p.is_file()}
+                if expected != existing or not all(filecmp.cmp(stage / p, release / p, shallow=False) for p in expected):
+                    raise ValueError("Landing release already exists with different content")
+            if mode == "check":
+                return
+            if not release.exists():
+                stage.rename(release)
+        link = temp / "current"
+        link.symlink_to(Path("releases") / sha)
+        os.replace(link, site / "current")
+
 
 def backend(stage, root, current, sha, activate):
     def compose(*args):
@@ -113,19 +152,23 @@ def main():
     service, root_arg = sys.argv[1:]
     root = Path(root_arg).resolve(strict=True)
     mode, sha = os.environ["SSH_ORIGINAL_COMMAND"].split()
-    if service not in {"web", "backend"} or mode not in {"check", "deploy"} or not re.fullmatch("[0-9a-f]{40}", sha):
+    modes = {"check", "deploy", "rollback"} if service == "landing" else {"check", "deploy"}
+    if service not in {"web", "backend", "landing"} or mode not in modes or not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("Invalid release request")
     os.umask(0o022)
     with (root / "deploy.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        current = (root / "current").resolve(strict=True)
-        with tempfile.TemporaryDirectory(prefix=".ci-", dir=root) as temp:
-            stage = Path(temp)
-            unpack(stage, service)
-            if service == "web":
-                website(stage, current, mode == "deploy")
-            else:
-                backend(stage, root, current, sha, mode == "deploy")
+        if service == "landing":
+            publish_landing(root, sha, mode)
+        else:
+            current = (root / "current").resolve(strict=True)
+            with tempfile.TemporaryDirectory(prefix=".ci-", dir=root) as temp:
+                stage = Path(temp)
+                unpack(stage, service)
+                if service == "web":
+                    website(stage, current, mode == "deploy")
+                else:
+                    backend(stage, root, current, sha, mode == "deploy")
     print(f"{service} {mode} succeeded for {sha}")
 
 if __name__ == "__main__":
