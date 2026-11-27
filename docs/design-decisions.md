@@ -314,6 +314,7 @@
 
 - **Status:** Design selected and signed Android release hosting/browser integration authorized by the stakeholder on 2026-11-11.
 - **Decision:** Use the outlined download row below the browser home page's Create/Join actions: a phone icon, “Native Android app”, “Background voice party”, and a download icon action with the accessible name “Download native Android app”. Preserve the existing Material 3 tokens and responsive light/dark, large-text, and RTL behavior.
+- **Updated download source and copy.** The home row shows WatchParty and the signed Android release version beneath the Android label. The button downloads the versioned APK directly from GitHub Releases. If version metadata is unavailable, the button uses GitHub’s stable latest APK link.
 - **Scope:** Selects the download-row concept in [Android download designs](android-download-designs.md). No promotional illustration, slogan, or additional paragraph. Use a versioned HTTPS URL on the existing host; keep the row visible to all visitors with explicit Android labeling.
 
 - **Packaging:** Distribute a signed universal APK with all four CPU architectures and release shrinking enabled.

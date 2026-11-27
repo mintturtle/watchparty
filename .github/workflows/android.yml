@@ -95,4 +95,9 @@ jobs:
           name: signed-release
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" watchparty.apk watchparty.apk.sha256 --verify-tag --repo "$GITHUB_REPOSITORY" --title "WatchParty ${GITHUB_REF_NAME#android-v}" --generate-notes
+        run: |
+          version=${GITHUB_REF_NAME#android-v}
+          filename="WatchParty-$version.apk"
+          cp watchparty.apk "$filename"
+          sha256sum "$filename" > "$filename.sha256"
+          gh release create "$GITHUB_REF_NAME" "$filename" "$filename.sha256" watchparty.apk watchparty.apk.sha256 --verify-tag --repo "$GITHUB_REPOSITORY" --title "WatchParty $version" --generate-notes

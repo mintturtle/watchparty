@@ -67,20 +67,20 @@ it through its own `production-landing` environment and forced receiver. The
 deploys through `production-web`. For manual checks and landing rollback, see
 [WatchParty releases](../../.github/RELEASING.md).
 
-Public signed Android APKs live in `web/downloads/`, using versioned filenames
+The product homepage downloads signed Android releases from GitHub. Legacy VPS-hosted APKs live in `web/downloads/`, using versioned filenames
 such as `roomio-1.1.0-6.apk` and matching `.sha256` files. Verify the release
 signature, package/version, and uploaded checksum before linking a new APK.
 Preserve this directory when replacing the browser build or staging a full
 release: it is independent of Vite's generated assets. Published versioned APK
 URLs must retain the same bytes. Never upload signing keys or signing properties.
 
-After building a signed Android release, run `bash scripts/deploy.sh publish-apk` from
+To refresh the legacy VPS alias, run `bash scripts/deploy.sh publish-apk` from
 the repository root (or pass the APK path as the second argument). The command
 uses `apksigner`, `aapt`, and the deployment SSH settings. It verifies the
 uploaded bytes, keeps the versioned APK and checksum, then atomically switches
-the relative `web/downloads/latest.apk` symlink used by the browser button.
+the relative `web/downloads/latest.apk` symlink.
 Run this after any simultaneous web deployment finishes so the alias is updated
-in the active release. Later Android releases require only this publish step.
+in the active release.
 
 Stage `package.json`, `package-lock.json`, `server/`, and `sql/` from
 `backend/watchparty` into `api/`. Rename `Dockerfile.api` to `api/Dockerfile`;
