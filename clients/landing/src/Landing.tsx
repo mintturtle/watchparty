@@ -8,7 +8,6 @@ import {
   Pause,
   Play,
   Sparkles,
-  Square,
   Users,
   VolumeX,
 } from "lucide-react";
@@ -115,54 +114,6 @@ function RoomPreview() {
   );
 }
 
-const tours = [
-  {
-    id: "create",
-    title: "Create a party",
-    description: "Follow the host from the home screen into a new room, ready for a movie link.",
-    alt: "Watchparty home, party setup, and the host’s empty room.",
-  },
-  {
-    id: "sync",
-    title: "Catch up to the host",
-    description: "See a guest pause their own player, then tap Sync to room to jump to the host’s timestamp.",
-    alt: "A guest pauses the movie and uses Sync to room to update their playback position.",
-  },
-] as const;
-
-function ProductTour() {
-  const [selected, setSelected] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const tour = tours[selected];
-  return (
-    <section className={s.tour} aria-labelledby="tour-heading">
-      <div className={s.tourCopy}>
-        <h2 id="tour-heading">{t("Inside watchparty")}</h2>
-        <div className={s.tourChoices} role="group" aria-labelledby="tour-heading">
-          {tours.map((item, index) => (
-            <button key={item.id} type="button" aria-pressed={selected === index}
-              onClick={() => { setSelected(index); setPlaying(false); }}>
-              {selected === index && <Check size={16} aria-hidden="true" />}
-              {t(item.title)}
-            </button>
-          ))}
-        </div>
-        <p aria-live="polite">{t(tour.description)}</p>
-        <button type="button" className={s.tourControl} aria-controls="product-recording"
-          onClick={() => setPlaying(value => !value)}>
-          {playing ? <Square size={17} /> : <Play size={17} />}
-          {playing ? t("Stop walkthrough") : t("Play walkthrough")}
-        </button>
-      </div>
-      <div className={s.tourFrame}>
-        <img id="product-recording" width="500" height="610" loading="lazy"
-          src={`/landing/${tour.id}-${language}.${playing ? "gif" : "webp"}`}
-          alt={t(tour.alt)} />
-      </div>
-    </section>
-  );
-}
-
 export default function Landing() {
   return (
     <div className={s.page}>
@@ -233,7 +184,6 @@ export default function Landing() {
             </li>
           </ol>
         </section>
-        <ProductTour />
         <section className={s.features} aria-label={t("Party features")}>
           <article>
             <Clapperboard size={36} />
