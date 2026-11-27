@@ -93,6 +93,7 @@ export function HomeScreen({
               {t("Join with code")}</Button>
           </div>
           <AndroidDownloadRow />
+          <a href="/welcome">{t("Discover watchparty")}</a>
         </section>
 
         {(!live || returnableParty) && <section
