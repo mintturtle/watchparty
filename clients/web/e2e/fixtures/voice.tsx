@@ -15,6 +15,7 @@ function VoiceFixture() {
   const [voice, setVoice] = useState<VoiceState>({
     status: (query.get('status') || 'degraded') as VoiceState['status'],
     muted: true,
+    microphoneMissing: query.has('missingMic'),
     members: query.get('status') && !query.has('unavailable') ? {} : {
       self: { muted: true, speaking: false, connection: 'connected' },
       mira: { muted: false, speaking: false, connection: 'reconnecting' },
@@ -38,7 +39,7 @@ function VoiceFixture() {
         if (voice.status === 'off' || voice.status === 'error') {
           document.documentElement.dataset.joined = 'true';
           setVoice({ status: 'connected', muted: true, members: {} });
-        } else setVoice(current => ({ ...current, muted: !current.muted }));
+        } else setVoice(current => ({ ...current, muted: !current.muted, microphoneMissing: false }));
       },
       onRetryVoice: () => { document.documentElement.dataset.retried = 'true'; },
       onResumeVoice: () => { document.documentElement.dataset.resumed = 'true'; },

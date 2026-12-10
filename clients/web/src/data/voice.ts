@@ -6,6 +6,7 @@ import { io, type Socket } from 'socket.io-client'
 export interface VoiceState {
   status: 'off' | 'connecting' | 'connected' | 'degraded' | 'reconnecting' | 'error'
   muted: boolean
+  microphoneMissing?: boolean
   members: Record<string, { muted: boolean; speaking: boolean; connection?: 'connected' | 'reconnecting' | 'unavailable'; packetsReceived?: number; packetsLost?: number; candidateType?: string }>
   error?: string
 }
@@ -49,6 +50,8 @@ export function audioOnlySdp(sdp: unknown): sdp is string {
 }
 interface Peer {
   member: Member; pc: RTCPeerConnection; fence: PeerGenerationFence; audio: HTMLAudioElement
+  startedWithoutMicrophone?: boolean
+  listenSender?: RTCRtpSender
   pending: { epoch: number; ice: RTCIceCandidateInit }[]; retries: number
   timer?: ReturnType<typeof setTimeout>; outgoing: Promise<void>; ready: boolean; localReady: boolean; localIce: RTCIceCandidateInit[]; retrying?: boolean; exhausted?: boolean
 }
@@ -110,11 +113,15 @@ export class MeshVoice {
       let discarded = false
       void capture.then(stream => { if (!this.current(run)) { discarded = true; stream.getTracks().forEach(track => track.stop()) } }).catch((handledError) => { logHandledException("voice.join.1", handledError); })
       const cancelled = new Promise<never>((_, reject) => { this.cancelCapture = () => reject(new Error('Voice capture cancelled')) })
-      const stream = await Promise.race([capture, cancelled])
+      const stream = await Promise.race([capture, cancelled]).catch(error => {
+        if (error?.name === 'NotFoundError') return undefined
+        throw error
+      })
       this.cancelCapture = undefined
-      stream.getAudioTracks().forEach(track => { track.enabled = false })
-      if (!this.current(run)) { if (!discarded) stream.getTracks().forEach(track => track.stop()); return }
-      diagnosticEvent('voice.microphone_acquired', { tracks: stream.getAudioTracks().length })
+      stream?.getAudioTracks().forEach(track => { track.enabled = false })
+      if (!this.current(run)) { if (!discarded) stream?.getTracks().forEach(track => track.stop()); return }
+      if (stream) diagnosticEvent('voice.microphone_acquired', { tracks: stream.getAudioTracks().length })
+      else this.state.microphoneMissing = true
       this.stream = stream
       this.prepareLocalMeter()
       await this.open(run, false)
@@ -130,17 +137,44 @@ export class MeshVoice {
     // Resume during the button gesture, before waiting for server authorization.
     if (!muted) this.prepareLocalMeter()
     diagnosticEvent('voice.mute_requested', { muted })
-    this.muteIntent = muted
+    this.muteIntent = muted || !!this.state.microphoneMissing
     const revision = ++this.muteRevision
     if (muted) {
       this.stream?.getAudioTracks().forEach(track => { track.enabled = false })
       this.state.muted = true; this.publish()
     }
     const run = this.run
+    if (!muted && this.state.microphoneMissing) {
+      // A pending device prompt must not hold up mute or signaling resume.
+      const socket = this.socket
+      let stream: MediaStream
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }) }
+      catch (error) { logHandledException('voice.microphone_retry', error); return }
+      stream.getTracks().forEach(track => { track.enabled = false })
+      if (!stream.getAudioTracks().length || !this.canEnableCapture(run, revision, socket)) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
+      this.stream = stream
+      this.state.microphoneMissing = false
+      this.muteIntent = false
+      this.prepareLocalMeter()
+    }
     const operation = this.muteSerial.catch((handledError) => { logHandledException("voice.setMuted.operation.3", handledError); }).then(async () => {
       if (!this.current(run)) return
       try {
         const socket = this.socket
+        if (!muted && this.stream) {
+          const track = this.stream.getAudioTracks()[0]
+          for (const peer of this.peers.values()) {
+            const sender = peer.listenSender
+            if (sender && sender.track !== track && !peer.exhausted) {
+              try { await sender.replaceTrack(track) }
+              catch (error) { if (this.live(peer)) throw error }
+            }
+          }
+        }
+        if (!this.current(run) || !muted && revision !== this.muteRevision) return
         await this.ack('voice.mute', { muted })
         if (!this.current(run) || revision !== this.muteRevision) return
         if (!muted && !this.canEnableCapture(run, revision, socket)) throw new Error('Voice authorization changed. Retry after reconnecting.')
@@ -450,7 +484,12 @@ export class MeshVoice {
     const audio = new Audio(); audio.autoplay = true; audio.muted = member.muted
     const peer: Peer = { member, pc, fence: new PeerGenerationFence(epoch), audio, pending: [], retries, outgoing: Promise.resolve(), ready: false, localReady: false, localIce: [] }
     this.peers.set(member.membershipId, peer)
-    this.stream!.getAudioTracks().forEach(track => pc.addTrack(track, this.stream!))
+    peer.startedWithoutMicrophone = !this.stream
+    if (this.stream) {
+      this.stream.getAudioTracks().forEach(track => pc.addTrack(track, this.stream!))
+    } else if (this.descriptor!.membershipId < member.membershipId) {
+      peer.listenSender = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender
+    }
     pc.ondatachannel = event => event.channel.close()
     pc.ontrack = event => {
       if (!this.live(peer)) return
@@ -569,6 +608,14 @@ export class MeshVoice {
       if (!this.live(peer)) return
       peer.ready = true
       for (const candidate of peer.pending.splice(0)) if (candidate.epoch === peer.fence.remote) await peer.pc.addIceCandidate(candidate.ice)
+      if (type === 'offer' && peer.startedWithoutMicrophone) {
+        const audio = peer.pc.getTransceivers().find(item => item.receiver.track.kind === 'audio')
+        if (audio) {
+          audio.direction = 'sendrecv'
+          peer.listenSender = audio.sender
+          if (this.stream) await audio.sender.replaceTrack(this.stream.getAudioTracks()[0])
+        }
+      }
       if (type === 'offer') {
         const answer = await peer.pc.createAnswer()
         if (!this.live(peer)) return

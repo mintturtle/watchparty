@@ -363,6 +363,7 @@ export function PartyScreen({
               <span className="eyebrow">{t("Voice room")}</span>
               <h2 id="voice-heading" aria-live={voiceStatus === 'error' ? 'assertive' : 'polite'}>{voiceMessage}</h2>
               {voiceStatus === 'error' && live?.voice.error === 'WEBRTC_UNAVAILABLE' && <p>{t("Enable WebRTC in your browser settings or privacy extension, reload this page, and join voice again.")}</p>}
+              {live?.voice.microphoneMissing && <p>{t("You can listen. To speak, connect or enable a microphone and choose Unmute.")}</p>}
             </div>
             {voiceStatus === 'connecting' ? (
               <span className="md-loading__shape voice-panel__progress" role="progressbar" aria-label={t("Joining voice")} />

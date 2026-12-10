@@ -77,6 +77,42 @@ describe('voice capture lifecycle', () => {
     expect(states.at(-1)?.status).toBe('connected')
   })
 
+  it('joins muted without an input and acquires a newly attached mic only on unmute', async () => {
+    const { client, states, track } = setup()
+    const capture = vi.mocked(navigator.mediaDevices.getUserMedia)
+    const missing = new DOMException('No input device', 'NotFoundError')
+    capture.mockRejectedValueOnce(missing).mockRejectedValueOnce(missing)
+    const joining = client.join(); await flush()
+    sockets[0].deliver('voice.roster', { members: [{ membershipId: 'a', voiceSessionId: 'g1', muted: true }] })
+    await joining
+    expect(states.at(-1)).toMatchObject({ status: 'connected', muted: true, microphoneMissing: true })
+    await client.setMuted(false)
+    expect(sockets[0].sent.some(item => item.event === 'voice.mute' && !item.payload.muted)).toBe(false)
+    await client.setMuted(false)
+    expect(track.enabled).toBe(true)
+    expect(states.at(-1)).toMatchObject({ status: 'connected', muted: false, microphoneMissing: false })
+  })
+
+  it('keeps mute responsive and discards a late input after leaving a listen-only call', async () => {
+    const { client, states, track } = setup()
+    const capture = vi.mocked(navigator.mediaDevices.getUserMedia)
+    capture.mockRejectedValueOnce(new DOMException('No input device', 'NotFoundError'))
+    const joining = client.join(); await flush()
+    sockets[0].deliver('voice.roster', { members: [{ membershipId: 'a', voiceSessionId: 'g1', muted: true }] })
+    await joining
+    let grant!: (stream: MediaStream) => void
+    capture.mockImplementationOnce(() => new Promise(resolve => { grant = resolve }))
+    const pending = client.setMuted(false)
+    await client.setMuted(true)
+    client.disconnect()
+    grant({ getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream)
+    await pending
+    expect(track.enabled).toBe(false)
+    expect(track.stop).toHaveBeenCalledOnce()
+    expect(states.at(-1)?.status).toBe('off')
+    expect(sockets[0].sent.some(item => item.event === 'voice.mute' && !item.payload.muted)).toBe(false)
+  })
+
   it('retains the original handled peer-construction exception in the manual-report log', async () => {
     vi.useFakeTimers()
     const error = new TypeError('Peer construction failed credential=private-credential')

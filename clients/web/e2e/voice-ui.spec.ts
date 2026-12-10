@@ -64,6 +64,12 @@ test('joining, reconnecting, failed join and unavailable peers follow Android st
     await page.getByRole('button', { name: 'Join voice', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Your mic is muted' })).toBeVisible();
   }
+  await page.goto('/e2e/voice.html?status=connected&missingMic=1');
+  await expect(page.getByText('You can listen. To speak, connect or enable a microphone and choose Unmute.')).toBeVisible();
+  await page.locator('.voice-panel').getByRole('button', { name: 'Unmute' }).click();
+  await expect(page.getByRole('heading', { name: 'Your mic is on' })).toBeVisible();
+  await expect(page.getByText('You can listen.', { exact: false })).toHaveCount(0);
+
   await page.goto('/e2e/voice.html?status=connected&unavailable=1');
   await expect(page.getByRole('button', { name: 'Retry voice connections' })).toBeVisible();
 });

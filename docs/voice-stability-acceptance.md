@@ -160,3 +160,36 @@ The wrapper defaults to two eight-person rooms for thirty seconds. Its
 output directory. Set `MESH_ROOMS=100` and `MESH_SECONDS=7200` only on a dedicated
 load environment with enough browser processes and relay capacity; a bounded
 smaller test is not a 100-room or two-hour pass.
+
+## Three-person call and missing microphone
+
+If browser capture reports `NotFoundError`, the member can join muted and hear
+the room. Choosing **Unmute** tries the input again. A newly attached microphone
+starts sending only after the server acknowledges unmute. Leaving or muting
+while the browser is asking for the device cancels the pending unmute.
+
+With an isolated backend and a local test relay, the browser regression can be
+run from `clients/web`.
+
+```sh
+RUN_MESH_ACCEPTANCE=1 MESH_MEMBERS=3 MESH_MISSING_MICROPHONE=1 MESH_MANUAL_RETRY=1 \
+  CHROME_PATH=/usr/bin/google-chrome npm run test:e2e -- e2e/mesh-acceptance.spec.ts
+```
+
+The first two clients simulate missing inputs. One attaches a microphone and
+the other verifies inbound audio energy while listening without capture. The
+second microphone is attached before the third participant joins. The test
+checks all six directed paths using distinct tones, then exercises manual link
+recovery and signaling resume. Set `MESH_ICE_URL` to an advertised local TURN
+URL to repeat the run with forced relay.
+
+In local verification, three Linux Chrome 154 clients recovered all six audio
+paths both directly and through a forced UDP relay. In a separate mixed call,
+an Android 16 emulator joined two browsers already exchanging audio. A test-only
+Android build injected a 660 Hz microphone signal before WebRTC encoding and
+measured decoded audio on each remote track. Both browsers measured 656 Hz from
+Android, and Android measured 440 Hz and 550 Hz from the browsers. After one
+browser closed its Android peer connection and requested a retry, all six paths
+carried their original tones again and the browser kept its healthy connection.
+This exercise covers the codecs, signaling and local network paths. Physical
+microphone and speaker behavior still needs device verification.
