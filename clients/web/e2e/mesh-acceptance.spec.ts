@@ -11,6 +11,7 @@ test('real browser mesh exchanges identifiable synthetic audio and preserves pee
   const members = Number(process.env.MESH_MEMBERS || 2);
   const seconds = Number(process.env.MESH_SECONDS || 5);
   const iceUrl = process.env.MESH_ICE_URL || '';
+  const missingMicrophone = process.env.MESH_MISSING_MICROPHONE === '1';
   const cycles = Number(process.env.MESH_CYCLES || 0);
   if (!Number.isInteger(rooms) || rooms < 1 || rooms > 100 || !Number.isInteger(members) || members < 2 || members > 8 || !Number.isFinite(seconds) || seconds < 1) throw new Error('Invalid mesh acceptance dimensions');
   test.setTimeout((600 + seconds + rooms * 30 + cycles * 10) * 1000);
@@ -25,7 +26,7 @@ test('real browser mesh exchanges identifiable synthetic audio and preserves pee
       let room: { id: string; code: string } | undefined;
       for (let memberIndex = 0; memberIndex < members; memberIndex++) {
         const context = await browser.newContext(process.env.MESH_SIMULATE_CLIENT_IPS === '1' ? { extraHTTPHeaders: { 'X-Forwarded-For': `198.18.${roomIndex}.${memberIndex + 1}` } } : {}); contexts.push(context);
-        await context.addInitScript(({ frequency, iceUrl }) => {
+        await context.addInitScript(({ frequency, iceUrl, missingMicrophone }) => {
           const state = window as any;
           state.meshPcs = []; state.meshPcSequence = 0; state.meshStates = [];
           state.meshReceived = [];
@@ -52,7 +53,9 @@ test('real browser mesh exchanges identifiable synthetic audio and preserves pee
               });
             }
           };
+          state.meshInputAvailable = !missingMicrophone;
           navigator.mediaDevices.getUserMedia = async () => {
+            if (!state.meshInputAvailable) throw new DOMException('No input device', 'NotFoundError');
             if (state.meshCapture) { state.meshCapture.source.stop(); }
             const audio: AudioContext = state.meshAudio ||= new AudioContext();
             const source = audio.createOscillator(); source.frequency.value = frequency;
@@ -62,7 +65,7 @@ test('real browser mesh exchanges identifiable synthetic audio and preserves pee
             state.meshCapture = { audio, source, stream: output.stream };
             return output.stream;
           };
-        }, { frequency: 440 + memberIndex * 110, iceUrl });
+        }, { frequency: 440 + memberIndex * 110, iceUrl, missingMicrophone: missingMicrophone && memberIndex < 2 });
         const page = await context.newPage(); pages.push(page);
         const expectedIp = `198.18.${roomIndex}.${memberIndex + 1}`;
         const audit = { httpSeen: 0, httpMatched: 0, websocketSeen: 0, websocketMatched: 0 }; headerAudit.push(audit);
@@ -75,7 +78,7 @@ test('real browser mesh exchanges identifiable synthetic audio and preserves pee
           const { ensureSession, token, watchToken, canResetIdentity } = await import('/src/data/auth.ts');
           const { request } = await import('/src/data/api.ts');
           const { RoomConnection } = await import('/src/data/realtime.ts');
-          const identity = await ensureSession({ name: 'Mesh acceptance', avatar: 'moon', language: 'en' });
+          const identity = await ensureSession({ name: 'Mesh acceptance', avatar: 'comet', language: 'en' });
           scope.meshIdentityId = identity.identity.id;
           scope.meshRequest = async (path: string, body: unknown = {}) => {
             const result = await request(path, body) as any;
@@ -119,7 +122,32 @@ test('real browser mesh exchanges identifiable synthetic audio and preserves pee
           return admission.room;
         }, { room, iceUrl });
         room = admission;
-        expect(await page.evaluate(() => (window as any).meshCapture.stream.getAudioTracks().every((track: MediaStreamTrack) => !track.enabled))).toBe(true);
+        expect(await page.evaluate(() => {
+          const scope = window as any;
+          return scope.meshState.muted && (scope.meshInputAvailable
+            ? scope.meshCapture.stream.getAudioTracks().every((track: MediaStreamTrack) => !track.enabled)
+            : scope.meshState.microphoneMissing && !scope.meshCapture);
+        })).toBe(true);
+        if (missingMicrophone && memberIndex === 1) {
+          const listener = pages[pages.length - 2];
+          await page.evaluate(() => { (window as any).meshInputAvailable = true; });
+          await page.evaluate(() => (window as any).meshVoice.setMuted(false));
+          await expect.poll(() => listener.evaluate(async () => {
+            const scope = window as any;
+            const peer = [...scope.meshVoice.peers.values()][0] as any;
+            if (!peer || scope.meshCapture || peer.audio.muted) return false;
+            const stats = await peer.pc.getStats();
+            return [...stats.values()].some(stat => stat.type === 'inbound-rtp' && stat.totalAudioEnergy > 0);
+          }), { timeout: 30000 }).toBe(true);
+          await listener.evaluate(() => { (window as any).meshInputAvailable = true; });
+          await listener.evaluate(() => (window as any).meshVoice.setMuted(false));
+          await expect.poll(() => page.evaluate(async () => {
+            const scope = window as any;
+            const peer = [...scope.meshVoice.peers.values()][0] as any;
+            const stats = await peer.pc.getStats();
+            return [...stats.values()].some(stat => stat.type === 'inbound-rtp' && stat.totalAudioEnergy > 0);
+          }), { timeout: 30000 }).toBe(true);
+        }
       }
     }
     for (const page of pages) { try { await page.evaluate(() => (window as any).meshVoice.setMuted(false)); } catch (error) { await writeFile(testInfo.outputPath('failure-state.json'), JSON.stringify({ headerAudit, clients: await Promise.all(pages.map(page => page.evaluate(() => ({ state: (window as any).meshState, events: (window as any).meshEvents, http: (window as any).meshHttpLog, peerStates: (window as any).meshPcs.map((pc: RTCPeerConnection) => pc.connectionState) })))) }, null, 2)); throw error; } }
@@ -187,7 +215,7 @@ test('real browser mesh exchanges identifiable synthetic audio and preserves pee
         const { token, ensureSession } = await import('/src/data/auth.ts');
         scope.meshAuthPeers = [...scope.meshVoice.peers.values()].map((peer: any) => peer.pc);
         await token(true); await scope.meshAuthUpdate;
-        const identity = await ensureSession({ name: 'Mesh acceptance', avatar: 'moon', language: 'en' });
+        const identity = await ensureSession({ name: 'Mesh acceptance', avatar: 'comet', language: 'en' });
         scope.meshRoomBefore = scope.meshRoomConnection.generation;
         scope.meshRoomConnection.socket.io.engine.close();
         return { identityKept: identity.identity.id === scope.meshIdentityId };

@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runCurrent
@@ -23,6 +24,22 @@ class PeerSignalDeliveryTest {
         job.join()
         assertFalse(job.isCancelled)
         assertEquals("STALE_NEGOTIATION", code)
+    }
+
+    @Test fun answerTimeoutOnNewLinkLeavesTheEventReaderAvailableForOtherPeers() = runTest {
+        val retries = mutableListOf<String>()
+        val delivered = mutableListOf<String>()
+        for (peer in listOf("third", "established", "third")) {
+            deliverPeerSignal(
+                send = {
+                    if (peer == "third" && retries.isEmpty()) withTimeout(1) { awaitCancellation() }
+                    delivered += peer
+                },
+                rejected = { retries += peer },
+            )
+        }
+        assertEquals(listOf("third"), retries)
+        assertEquals(listOf("established", "third"), delivered)
     }
 
     @Test fun cancelledDeliveryDoesNotSchedulePeerRecovery() = runTest {

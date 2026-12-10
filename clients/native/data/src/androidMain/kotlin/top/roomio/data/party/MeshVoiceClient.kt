@@ -30,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -64,7 +65,6 @@ import org.webrtc.RTCStatsReport
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
-import org.webrtc.VideoTrack
 import org.webrtc.audio.AudioDeviceModule
 import org.webrtc.audio.JavaAudioDeviceModule
 import top.roomio.data.party.dto.VoiceConfigurationDto
@@ -142,13 +142,21 @@ private class PeerState(
     val pendingIce: ArrayDeque<Pair<Long, IceCandidate>> = ArrayDeque(),
     var remoteDescriptionSet: Boolean = false,
     var retries: Int = 0,
-    var remoteAudioTrack: AudioTrack? = null,
     @Volatile var connected: Boolean = false,
     @Volatile var iceState: PeerConnection.IceConnectionState = PeerConnection.IceConnectionState.NEW,
     val energyDelta: AudioEnergyDelta = AudioEnergyDelta(),
 ) {
     val localPeerGeneration: Long get() = generationFence.localGeneration
     val remotePeerGeneration: Long? get() = generationFence.remoteGeneration
+
+    fun applyRemoteMute(muted: Boolean) {
+        // Receiver and track wrappers are owned by WebRTC. Use them only
+        // while the peer is live, under the session's event mutex.
+        for (receiver in peer.receivers) {
+            val remote = receiver.track() ?: continue
+            remote.setEnabled(remote is AudioTrack && !muted)
+        }
+    }
 }
 
 private class MeshVoiceSession(
@@ -276,8 +284,21 @@ private class MeshVoiceSession(
             try {
                 for (event in ns.events) {
                     when (event.name) {
-                        "voice.roster" -> applyRoster(event.payload)
-                        "signal" -> eventMutex.withLock { receiveSignal(event.payload) }
+                        "voice.roster" -> {
+                            applyRoster(event.payload)
+                            reconnectAttempt = 0
+                        }
+                        "signal" -> eventMutex.withLock {
+                            val from = event.payload.jsonObject["from"]?.jsonPrimitive?.contentOrNull
+                            val peer = peers[from] ?: return@withLock
+                            deliverPeerSignal(
+                                send = { receiveSignal(event.payload) },
+                                rejected = { error ->
+                                    if (error is PartyException && error.code in PERMANENT_VOICE_ERRORS) throw error
+                                    peers[peer.member.membershipId]?.let { scheduleRetry(peer.member.membershipId, it, RETRY_DELAY_MS) }
+                                },
+                            )
+                        }
                         "error" -> {
                             val code = event.payload.jsonObject["code"]?.jsonPrimitive?.contentOrNull
                             if (code != null && code in PERMANENT_VOICE_ERRORS)
@@ -287,10 +308,8 @@ private class MeshVoiceSession(
                 }
                 if (closed) break
                 throw PartyException("VOICE_DISCONNECTED", "Voice signaling disconnected")
-            } catch (cancel: CancellationException) {
-                logHandledException("MeshVoiceClient.catch3", cancel)
-                throw cancel
             } catch (error: Throwable) {
+                currentCoroutineContext().ensureActive()
                 logHandledException("MeshVoiceClient.catch4", error)
                 if (closed) break
                 val partyError = error as? PartyException
@@ -301,10 +320,8 @@ private class MeshVoiceSession(
                 eventMutex.withLock { markMeshDisconnected() }
                 try {
                     reconnectSignaling(reconnectAttempt++)
-                } catch (cancel: CancellationException) {
-                    logHandledException("MeshVoiceClient.catch5", cancel)
-                    throw cancel
                 } catch (reconnectError: Throwable) {
+                    currentCoroutineContext().ensureActive()
                     logHandledException("MeshVoiceClient.catch6", reconnectError)
                     val reconnectPartyError = reconnectError as? PartyException
                     if (reconnectPartyError?.code?.let { it in PERMANENT_VOICE_ERRORS } == true) {
@@ -399,7 +416,8 @@ private class MeshVoiceSession(
             }
             memberStates[member.membershipId] = member
             if (member.membershipId !in peers) createPeer(member)
-            peers[member.membershipId]?.remoteAudioTrack?.setEnabled(!member.muted)
+            val peer = peers.getValue(member.membershipId)
+            if (peer.remoteDescriptionSet && previous?.muted != member.muted) peer.applyRemoteMute(member.muted)
             if (member.muted) clearSpeaking(member.membershipId)
         }
         val firstRoster = !rosterReady
@@ -465,24 +483,17 @@ private class MeshVoiceSession(
                     }
                 } }
             }
+            // WebRTC dispatches these Java default methods from JNI.
+            override fun onIceCandidateError(event: org.webrtc.IceCandidateErrorEvent) = Unit
+            override fun onSelectedCandidatePairChanged(event: org.webrtc.CandidatePairChangeEvent) = Unit
             override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>) = Unit
             override fun onAddStream(stream: org.webrtc.MediaStream) = Unit
             override fun onRemoveStream(stream: org.webrtc.MediaStream) = Unit
             override fun onDataChannel(channel: DataChannel) { channel.dispose() }
             override fun onRenegotiationNeeded() = Unit
             override fun onAddTrack(receiver: RtpReceiver, streams: Array<out org.webrtc.MediaStream>) = Unit
-            override fun onTrack(transceiver: org.webrtc.RtpTransceiver) {
-                val remoteTrack = transceiver.receiver.track()
-                if (remoteTrack is VideoTrack) remoteTrack.setEnabled(false)
-                if (remoteTrack is AudioTrack) {
-                    scope.launch { eventMutex.withLock {
-                        val observed = state ?: return@withLock
-                        if (closed || peers[member.membershipId] !== observed) return@withLock
-                        observed.remoteAudioTrack = remoteTrack
-                        remoteTrack.setEnabled(!(memberStates[member.membershipId]?.muted ?: true))
-                    } }
-                }
-            }
+            // JNI invokes this callback directly. Read live receivers after setRemoteDescription.
+            override fun onTrack(transceiver: org.webrtc.RtpTransceiver) = Unit
             override fun onRemoveTrack(receiver: RtpReceiver) = Unit
         }) ?: throw PartyException("VOICE_PEER_FAILED", "Could not create a voice connection")
         val audioTrack = track ?: throw PartyException("VOICE_AUDIO_UNAVAILABLE", "Microphone audio is unavailable")
@@ -526,7 +537,7 @@ private class MeshVoiceSession(
             sendSignal(state.member, sdp = offer)
         } catch (error: Throwable) {
             logHandledException("MeshVoiceClient.catch9", error)
-            if (error is CancellationException) throw error
+            currentCoroutineContext().ensureActive()
             peers[id]?.let { scheduleRetry(id, it, RETRY_DELAY_MS) }
         }
     }
@@ -574,6 +585,7 @@ private class MeshVoiceSession(
                 if (!state.generationFence.acceptAnswer(peerGeneration, targetPeerGeneration)) return
             }
             state.peer.setDescription(local = false, description)
+            state.applyRemoteMute(memberStates[from]?.muted != false)
             state.remoteDescriptionSet = true
             val candidates = state.pendingIce.filter { it.first == state.remotePeerGeneration }
             state.pendingIce.clear()
@@ -763,7 +775,7 @@ private class MeshVoiceSession(
             } catch (error: Throwable) {
                 logHandledException("MeshVoiceClient.catch11", error)
                 // ACK timeout cancels only the request child, not the session owner.
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                currentCoroutineContext().ensureActive()
                 lastError = error
                 if (error is PartyException && error.code !in setOf("RATE_LIMITED", "VOICE_RATE_LIMITED")) throw error
                 delay(250L * (attempt + 1))
