@@ -55,6 +55,32 @@ class RoomViewModelPresenceTest {
     private val guest = Member("m2", "guest-1", "Ellis", "SUNNY", isOwner = false, present = true)
 
     @Test
+    fun profileUpdateRefreshesRosterOwnerAndSyncNamesWithoutChangingPresence() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            val events = MutableSharedFlow<RealtimeEvent>()
+            val snapshot = RoomSnapshot(room, listOf(owner, guest), emptyStream())
+            val viewModel = testRoomViewModel(
+                "room", asOwner = false, testSessionRepository, snapshotRepository(snapshot),
+                emittingRealtimeClient(events), testVoiceClient, testSessionKeeper,
+            )
+            events.emit(RealtimeEvent.MemberUpdated(owner.copy(displayName = "New host", avatar = "BERRY")))
+            events.emit(RealtimeEvent.MemberUpdated(guest.copy(displayName = "نام جدید", present = false)))
+            testScheduler.runCurrent()
+            val state = viewModel.state.value
+            assertEquals("New host", state.model.ownerName)
+            assertEquals(listOf("New host", "نام جدید"), state.model.participants.map { it.name })
+            assertEquals(listOf("m1", "m2"), state.syncMembers.map { it.membershipId })
+            assertEquals("New host", state.syncMembers.first().displayName)
+            assertFalse(state.syncMembers.last().present)
+            assertTrue(state.model.ownerPresent)
+            assertEquals(2, state.model.participants.size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun ownerDeviceAlwaysReportsOwnerPresent() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         try {

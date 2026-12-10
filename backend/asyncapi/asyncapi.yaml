@@ -147,7 +147,7 @@ components:
     Event:
       name: event
       title: Durable room event
-      description: Delivered at-least-once from the transactional outbox. Topic chat.message has payload {message} using ChatMessage in the shared OpenAPI schema; message sequence equals envelope sequence. Chat sends use HTTP, not a new socket command.
+      description: Delivered at-least-once from the transactional outbox. Topic chat.message has payload {message} using ChatMessage in the shared OpenAPI schema; message sequence equals envelope sequence. Chat sends use HTTP, not a new socket command. Topic member.updated has payload {member} containing the full MemberSummary after a saved profile name/avatar change; preserve membership identity, role and presence. It commits atomically with the profile and membership and does not rewrite historical chat.
       contentType: application/json
       payload:
         type: object
@@ -165,6 +165,7 @@ components:
             - member.left
             - member.absent
             - member.returned
+            - member.updated
             - owner.presence
             - stream.started
             - stream.aborted

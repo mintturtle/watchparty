@@ -563,6 +563,7 @@ internal class RoomViewModel(
                 }
             }
             is RealtimeEvent.Snapshot -> applySnapshot(event.value)
+            is RealtimeEvent.MemberUpdated -> upsertMember(event.member)
             is RealtimeEvent.MemberJoined -> upsertMember(event.member)
             is RealtimeEvent.MemberReturned -> upsertMember(event.member)
             is RealtimeEvent.MemberLeft -> handleMemberLeft(event.membershipId)
@@ -757,6 +758,7 @@ internal class RoomViewModel(
             current.copy(
                 model = current.model.copy(
                     participants = members.map { it.toParticipant() },
+                    ownerName = owner?.displayName ?: current.model.ownerName,
                     // No owner in the room means the owner left; only the
                     // owner's own device keeps reporting itself as present.
                     ownerPresent = asOwner || (owner?.present ?: false),

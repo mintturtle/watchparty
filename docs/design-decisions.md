@@ -711,7 +711,7 @@ Usage analytics send only explicit product events, a random installation identif
 
 ## Tap to rename a profile
 
-The profile spotlight shows a pencil beside the saved name. Confirming a name stages it alongside avatar and language changes. Saving the profile applies it. Back discards the draft. New profiles start with their localized character name. This supersedes the mandatory avatar-derived display names in DD-054 and DD-061.
+The profile spotlight shows a pencil beside the saved name. Confirming a name stages it alongside avatar and language changes. Saving the profile applies it. Back discards the draft. New profiles start with their localized character name. The service atomically applies saved names and avatars to existing memberships in open rooms and publishes `member.updated` with the full member summary through the durable outbox. Connected participants update their roster and owner/sync labels; snapshots and rejoins retain the change. Membership identity, role, presence, room title and historical chat snapshots are preserved. This supersedes the mandatory avatar-derived display names in DD-054 and DD-061.
 
 ### Custom browser avatars
 

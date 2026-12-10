@@ -17,6 +17,20 @@ class RealtimeParserTest {
     }
 
     @Test
+    fun profileUpdateCarriesNameAvatarAndUnchangedMembershipState() {
+        val event = parseRealtimeFrame(json,
+            """{"type":"event","topic":"member.updated","eventId":"e5","sequence":5,"payload":{"member":{"membershipId":"m1","identityId":"i1","displayName":"نام جدید","avatar":"berry","isOwner":true,"present":false}}}""",
+        )
+        val member = assertIs<RealtimeEvent.MemberUpdated>(event).member
+        assertEquals("m1", member.membershipId)
+        assertEquals("i1", member.identityId)
+        assertEquals("نام جدید", member.displayName)
+        assertEquals("berry", member.avatar)
+        assertTrue(member.isOwner)
+        assertFalse(member.present)
+    }
+
+    @Test
     fun memberAbsentCarriesTheMemberMarkedNotPresent() {
         val event = parseRealtimeFrame(
             json,

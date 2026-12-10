@@ -105,6 +105,7 @@ paths:
       - Guest sessions
       operationId: updateProfile
       summary: Update the caller's display name, avatar and language
+      description: Atomically updates the profile and existing memberships in open rooms. Changed membership names or avatars publish a durable member.updated event with the full member summary. Identity, membership role and presence, room title and historical chat snapshots are preserved.
       security:
       - bearerAuth: []
       requestBody:

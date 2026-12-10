@@ -74,6 +74,7 @@ private fun parseEvent(json: Json, element: JsonObject, text: String): RealtimeE
     }
     val payload = dto.payload
     return when (dto.topic) {
+        "member.updated" -> memberEvent(json, payload) { RealtimeEvent.MemberUpdated(it) }
         "member.joined" -> memberEvent(json, payload) { RealtimeEvent.MemberJoined(it) }
         "member.returned" -> memberEvent(json, payload) { RealtimeEvent.MemberReturned(it) }
         "member.left" -> RealtimeEvent.MemberLeft(memberEventPayload(json, payload)?.membershipId.orEmpty())

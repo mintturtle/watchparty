@@ -46,3 +46,18 @@ it('keeps people with identical names and avatars separate by membership and ide
   expect(party.participants.map(p => p.isSelf)).toEqual([false, true]);
   expect(party.participants.map(p => p.isOwner)).toEqual([true, false]);
 });
+
+
+it('profile updates refresh roster and owner labels without changing identity, presence or chat history', () => {
+  const message = {id:'old',roomId:'room-id',identityId:'host',membershipId:'host-member',displayName:'Mira',avatar:'mint',text:'Before rename',createdAt:'2026-11-12T06:00:00Z',sequence:3};
+  const before = {...snapshot, chat:{messages:[message],hasMore:false}};
+  const renamed = {...snapshot.members[0],displayName:'New host',avatar:'berry'};
+  const next = reduceEvent(before,event(5,'member.updated',{member:renamed}))!;
+  expect(next.members).toHaveLength(2);
+  expect(partyModel(next,'host')).toMatchObject({ownerName:'New host',ownerPresent:true});
+  expect(partyModel(next,'host').participants.find(p=>p.id==='host-member')).toMatchObject({name:'New host',isSelf:true,isOwner:true});
+  expect(next.chat).toBe(before.chat);
+  expect(next.stream).toBe(before.stream);
+  const left = reduceEvent(next,event(6,'member.left',{member:renamed}))!;
+  expect(partyModel(left,'guest').ownerName).toBe('New host');
+});
