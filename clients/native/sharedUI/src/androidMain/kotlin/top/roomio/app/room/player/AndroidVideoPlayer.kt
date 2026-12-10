@@ -77,6 +77,7 @@ internal actual fun rememberPlatformVideoPlayer(
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) handle.onPlaybackStarted()
                 log.i("player.playing value=$isPlaying positionMs=${player.currentPosition}")
                 currentOnStateChanged(handle.toVideoPlayerState())
             }
@@ -195,7 +196,8 @@ private class StereoAudioRenderersFactory(context: android.content.Context) : De
     }
 }
 
-private fun PlaybackException.canRetryDecoder(): Boolean {
+private fun PlaybackException.canRetryDecoder(hasPlayed: Boolean): Boolean {
+    if (errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED) return hasPlayed
     if (errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED) return true
     if (errorCode != PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK) return false
 
@@ -213,9 +215,15 @@ internal class ExoPlayerVideoPlayerHandle(
     scope: CoroutineScope,
 ) : VideoPlayerHandle {
     private val decoderRecovery = DecoderResourceRecovery(scope)
+    private var hasPlayed = false
+
+    internal fun onPlaybackStarted() {
+        hasPlayed = true
+    }
 
     override fun load(url: String) {
         log.i("player.load requested")
+        hasPlayed = false
         decoderRecovery.reset()
         audioTrackSelectionId = null
         baseMediaItem = MediaItem.fromUri(url)
@@ -238,13 +246,13 @@ internal class ExoPlayerVideoPlayerHandle(
 
     internal fun toVideoPlayerState(): VideoPlayerState {
         val state = player.toVideoPlayerState(audioTrackSelectionId)
-        return if (decoderRecovery.isPending && player.playerError?.canRetryDecoder() == true) {
+        return if (decoderRecovery.isPending && player.playerError?.canRetryDecoder(hasPlayed) == true) {
             state.copy(status = VideoPlayerStatus.BUFFERING, error = null)
         } else state
     }
 
     internal fun recoverDecoder(error: PlaybackException) {
-        if (player.mediaItemCount == 0 || !error.canRetryDecoder()) return
+        if (player.mediaItemCount == 0 || !error.canRetryDecoder(hasPlayed)) return
         decoderRecovery.schedule {
             if (player.playerError === error) {
                 log.i("player.decoder_recovery code=${error.errorCodeName} positionMs=${player.currentPosition} playWhenReady=${player.playWhenReady}")
@@ -377,6 +385,7 @@ internal class ExoPlayerVideoPlayerHandle(
 
     override fun stop() {
         log.i("stop")
+        hasPlayed = false
         decoderRecovery.reset()
         player.stop()
         player.clearMediaItems()

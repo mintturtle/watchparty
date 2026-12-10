@@ -13,6 +13,8 @@
     <string name="cancel">Cancel</string>
     <string name="direct_video_url">Direct video URL</string>
     <string name="error_starting_stream">We could not start this stream</string>
+    <string name="video_decoding_interrupted">Video decoding stopped</string>
+    <string name="video_decoding_retry">Try again to resume at your current position.</string>
     <string name="format_not_supported">This device can\'t play this video</string>
     <string name="format_not_supported_copy">The stream uses a format this device can\'t decode. Ask the host to use an H.264 MP4 for this watch party.</string>
     <string name="invite">Invite</string>

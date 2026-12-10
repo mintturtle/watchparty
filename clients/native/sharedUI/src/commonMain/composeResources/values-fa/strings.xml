@@ -13,6 +13,8 @@
   <string name="cancel">انصراف</string>
   <string name="direct_video_url">نشانی مستقیم ویدیو</string>
   <string name="error_starting_stream">فیلم شروع نشد</string>
+  <string name="video_decoding_interrupted">پخش ویدیو متوقف شد</string>
+  <string name="video_decoding_retry">برای ادامه از همین نقطه، دوباره تلاش کنید.</string>
   <string name="format_not_supported">این دستگاه نمی‌تواند این فیلم را اجرا کند</string>
   <string name="format_not_supported_copy">قالب این ویدیو در دستگاه شما پشتیبانی نمی‌شود. از میزبان بخواهید از ویدیوی MP4 با کدک H.264 استفاده کند.</string>
   <string name="invite">دعوت</string>

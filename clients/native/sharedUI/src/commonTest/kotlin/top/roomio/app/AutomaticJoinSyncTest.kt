@@ -21,7 +21,10 @@ class AutomaticJoinSyncTest {
         val incoming = Channel<RealtimeEvent>(Channel.UNLIMITED)
         override val events = incoming.receiveAsFlow()
         val requests = mutableListOf<String>()
-        override suspend fun reportPlayback(streamSessionId: String, positionMs: Long, playing: Boolean) = Unit
+        val reports = mutableListOf<Triple<String, Long, Boolean>>()
+        override suspend fun reportPlayback(streamSessionId: String, positionMs: Long, playing: Boolean) {
+            reports += Triple(streamSessionId, positionMs, playing)
+        }
         override suspend fun requestSync(streamSessionId: String, positionMs: Long, requestId: String) { requests += requestId }
         override suspend fun close() = Unit
         override suspend fun groupSync(action: String, streamSessionId: String, requestId: String, positionMs: Long?, response: String?, ready: Boolean?, reason: String?) = null
@@ -48,6 +51,38 @@ class AutomaticJoinSyncTest {
             advanceTimeBy(12000); runCurrent(); assertEquals(2, transport.requests.size)
         } finally { store.clear(); Dispatchers.resetMain() }
     }
+    @Test fun decoderRecoveryReportsLocalPositionWithoutRestartingJoinSync() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val transport = Transport()
+            val vm = fixture(transport)
+            store.put("viewer", vm)
+            fun report(status: VideoPlayerStatus, position: Long) {
+                vm.onAction(RoomAction.PlayerStateChanged(VideoPlayerState(status, position, 120000, 90000)))
+                advanceTimeBy(3000)
+                runCurrent()
+            }
+
+            report(VideoPlayerStatus.PLAYING, 1000)
+            transport.incoming.send(RealtimeEvent.SyncResult(SyncStatus.APPLIED, 30000, transport.requests.single(), true))
+            runCurrent()
+            report(VideoPlayerStatus.PLAYING, 31500)
+            report(VideoPlayerStatus.BUFFERING, 31500)
+            report(VideoPlayerStatus.PLAYING, 32500)
+
+            assertEquals(listOf(
+                Triple("stream", 31500L, true),
+                Triple("stream", 31500L, false),
+                Triple("stream", 32500L, true),
+            ), transport.reports.takeLast(3))
+            assertEquals(1, transport.requests.size)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun committedStartTakesPrecedenceAndOwnerNeverCatchesUp() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val store = ViewModelStore()
