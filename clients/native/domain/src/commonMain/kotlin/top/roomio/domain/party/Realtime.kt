@@ -14,6 +14,8 @@ sealed interface RealtimeEvent {
 
     data class MemberJoined(val member: Member) : RealtimeEvent
 
+    data class MemberUpdated(val member: Member) : RealtimeEvent
+
     data class MemberLeft(val membershipId: String) : RealtimeEvent
 
     data class MemberAbsent(val member: Member) : RealtimeEvent

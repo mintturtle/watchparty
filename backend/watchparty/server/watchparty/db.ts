@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { readFile, readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { ApiError } from "./errors.ts";
+import { Rooms, summary } from "./rooms.ts";
 export interface Profile {
   name: string;
   avatar: string;
@@ -139,26 +140,35 @@ export class IdentityStore implements Identities {
   }
   async update(uid: string, value: Profile, image?: Buffer): Promise<Identity> {
     value = profile(value, true);
-    if (image) {
-      const avatar = 'custom-' + createHash('sha256').update(image).digest('hex').slice(0, 24);
-      const result = await this.db.query(
-        `WITH artwork AS (
-           INSERT INTO custom_avatars(id,image) VALUES($3,$5) ON CONFLICT DO NOTHING
-         ) UPDATE identities SET name=$2,avatar=$3,language=$4,updated_at=now() WHERE id=$1 RETURNING *`,
-        [uid, value.name, avatar, value.language, image],
+    const rooms = new Rooms(this.db);
+    // Use the same identity -> room lock order as room admission and chat.
+    return rooms.transaction(uid, async (client) => {
+      let avatar = value.avatar;
+      if (image) {
+        avatar = 'custom-' + createHash('sha256').update(image).digest('hex').slice(0, 24);
+        await client.query("INSERT INTO custom_avatars(id,image) VALUES($1,$2) ON CONFLICT DO NOTHING", [avatar, image]);
+      } else if (customAvatarId.test(avatar)) {
+        const exists = await client.query("SELECT 1 FROM custom_avatars WHERE id=$1", [avatar]);
+        if (!exists.rowCount) throw new ApiError(400, "INVALID_PROFILE");
+      }
+      const result = await client.query(
+        "UPDATE identities SET name=$2,avatar=$3,language=$4,updated_at=now() WHERE id=$1 RETURNING *",
+        [uid, value.name, avatar, value.language],
       );
-      if (!result.rowCount) throw new ApiError(404, "IDENTITY_NOT_FOUND");
+      const activeRooms = await client.query(
+        `SELECT r.id FROM rooms r JOIN memberships m ON m.room_id=r.id
+         WHERE m.identity_id=$1 AND m.left_at IS NULL AND r.ended_at IS NULL
+         ORDER BY r.id FOR UPDATE OF r`, [uid],
+      );
+      for (const room of activeRooms.rows) {
+        const member = await rooms.member(client, room, uid);
+        if (member.display_name === value.name && member.avatar === avatar) continue;
+        await client.query("UPDATE memberships SET display_name=$2,avatar=$3 WHERE id=$1", [member.id, value.name, avatar]);
+        await rooms.event(client, room.id, "member.updated", {
+          member: summary({ ...member, display_name: value.name, avatar }),
+        });
+      }
       return identity(result.rows[0]);
-    }
-    if (customAvatarId.test(value.avatar)) {
-      const exists = await this.db.query("SELECT 1 FROM custom_avatars WHERE id=$1", [value.avatar]);
-      if (!exists.rowCount) throw new ApiError(400, "INVALID_PROFILE");
-    }
-    const result = await this.db.query(
-      "UPDATE identities SET name=$2,avatar=$3,language=$4,updated_at=now() WHERE id=$1 RETURNING *",
-      [uid, value.name, value.avatar, value.language],
-    );
-    if (!result.rowCount) throw new ApiError(404, "IDENTITY_NOT_FOUND");
-    return identity(result.rows[0]);
+    });
   }
 }
