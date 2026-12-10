@@ -65,7 +65,7 @@ jobs:
           JS
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: build
     runs-on: ubuntu-latest
     environment: production-backend
@@ -81,5 +81,5 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          MODE: ${{ inputs.deploy && 'deploy' || 'check' }}
+          MODE: ${{ (github.event_name == 'push' || inputs.deploy) && 'deploy' || 'check' }}
         run: bash scripts/ci/send-release.sh "$MODE" < api.tgz
