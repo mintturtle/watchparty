@@ -1032,11 +1032,16 @@ private fun LoadingCinema() {
 
 @Composable
 private fun PlayerErrorCinema(error: String?, onRetry: () -> Unit) {
-    val unsupportedFormat = error?.let { code ->
-        code.contains("DECOD", ignoreCase = true) ||
-            code.contains("CODEC", ignoreCase = true) ||
-            code.contains("FORMAT", ignoreCase = true)
-    } == true
+    val (title, description) = when (error) {
+        "ERROR_CODE_DECODING_FAILED" ->
+            Res.string.video_decoding_interrupted to Res.string.video_decoding_retry
+        "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED",
+        "ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES",
+        "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED",
+        "ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED" ->
+            Res.string.format_not_supported to Res.string.format_not_supported_copy
+        else -> Res.string.error_starting_stream to Res.string.stream_error_copy
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1047,12 +1052,12 @@ private fun PlayerErrorCinema(error: String?, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            stringResource(if (unsupportedFormat) Res.string.format_not_supported else Res.string.error_starting_stream),
+            stringResource(title),
             style = MaterialTheme.typography.titleMedium,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            stringResource(if (unsupportedFormat) Res.string.format_not_supported_copy else Res.string.stream_error_copy),
+            stringResource(description),
             style = MaterialTheme.typography.bodyMedium,
             color = WatchPartyDesignSystem.colors.onMedia,
         )
