@@ -12,7 +12,7 @@ export function CenteredPicker<T extends string>({ title, options, value, onChan
   const rail = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const selected = options.findIndex(item => item.id === value);
-  const [nearest, setNearest] = useState(selected);
+  const centering = useRef<T | null>(null);
   const latest = useRef({ options, value, onChange, disabled });
   useLayoutEffect(() => { latest.current = { options, value, onChange, disabled }; });
 
@@ -26,6 +26,7 @@ export function CenteredPicker<T extends string>({ title, options, value, onChan
   }
   useLayoutEffect(() => {
     const row = rail.current!;
+    let width = row.clientWidth;
     let timer: ReturnType<typeof setTimeout>;
     function paint() {
       const mid = row.getBoundingClientRect().left + row.clientWidth / 2;
@@ -36,10 +37,10 @@ export function CenteredPicker<T extends string>({ title, options, value, onChan
         (node as HTMLElement).style.setProperty('--scale', String(1 - .28 * Math.min(1, distance / box.width)));
         if (distance < best) { best = distance; index = i; }
       });
-      setNearest(index);
       return index;
     }
     function settle() {
+      centering.current = null;
       const { options, value, onChange, disabled } = latest.current;
       const option = options[paint()];
       if (!disabled && option && option.id !== value) onChange(option.id);
@@ -49,16 +50,23 @@ export function CenteredPicker<T extends string>({ title, options, value, onChan
       clearTimeout(timer);
       timer = setTimeout(settle, 160);
     }
-    function align() { center(selected, false); paint(); }
+    function align() {
+      // A tap already started centering this value. Do not restart its animation
+      // when the controlled selection renders or the observer first fires.
+      const resized = width !== row.clientWidth;
+      width = row.clientWidth;
+      if (resized || centering.current !== value) center(selected, false);
+      paint();
+    }
     align();
     const observer = new ResizeObserver(align);
     observer.observe(row);
     row.addEventListener('scroll', scroll);
     return () => { clearTimeout(timer); observer.disconnect(); row.removeEventListener('scroll', scroll); };
   }, [selected, options.length, value]);
-  function choose(index: number) {
-    center(index, false);
-    setNearest(index);
+  function choose(index: number, smooth = false) {
+    centering.current = options[index].id;
+    center(index, smooth);
     onChange(options[index].id);
   }
   const mark = <Check className="centered-check" size={22} aria-hidden="true" />;
@@ -68,7 +76,7 @@ export function CenteredPicker<T extends string>({ title, options, value, onChan
       onKeyDown={event => {
         const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
         const delta = rtl ? -1 : 1;
-        const targets: Record<string, number> = { ArrowRight: nearest + delta, ArrowLeft: nearest - delta, Home: 0, End: options.length - 1 };
+        const targets: Record<string, number> = { ArrowRight: selected + delta, ArrowLeft: selected - delta, Home: 0, End: options.length - 1 };
         if (disabled || !(event.key in targets)) return;
         event.preventDefault();
         const index = Math.max(0, Math.min(options.length - 1, targets[event.key]));
@@ -76,12 +84,14 @@ export function CenteredPicker<T extends string>({ title, options, value, onChan
         choose(index);
       }}>
       {options.map((item, i) => <button type="button" key={item.id} role="radio" disabled={disabled}
-        aria-label={item.name} aria-checked={i === nearest} tabIndex={i === nearest ? 0 : -1}
-        onClick={() => { if (i === nearest) choose(i); else center(i, true); }}>
-        <span className="centered-art">{item.art}{i === nearest && mark}</span>
+        aria-label={item.name} aria-checked={i === selected} tabIndex={i === selected ? 0 : -1}
+        // Keep pointer focus from scrolling the rail independently of center().
+        onMouseDown={event => { event.preventDefault(); event.currentTarget.focus({ preventScroll: true }); }}
+        onClick={() => choose(i, true)}>
+        <span className="centered-art">{item.art}{i === selected && mark}</span>
       </button>)}
     </div>
-    <span className="centered-name">{options[nearest]?.name}</span>
+    <span className="centered-name">{options[selected]?.name}</span>
     {open && <Dialog open title={title} actions={null} onClose={() => setOpen(false)}>
       <div className="centered-grid">{options.map((item, i) => <button type="button" key={item.id}
         aria-pressed={item.id === value} onClick={() => { choose(i); setOpen(false); }}>
