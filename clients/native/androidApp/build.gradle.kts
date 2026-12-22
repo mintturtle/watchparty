@@ -41,8 +41,8 @@ android {
         targetSdk = 36
 
         applicationId = "top.watchparty.app"
-        versionCode = 19
-        versionName = "1.4.3"
+        versionCode = 20
+        versionName = "1.4.4"
     }
 
     signingConfigs {
