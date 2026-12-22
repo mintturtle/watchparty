@@ -236,6 +236,10 @@ internal object WatchPartyIcons {
         "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2Z",
         "M7 15h4M15 15h2M7 11h2M13 11h4"
     ) }
+    val Info: ImageVector by lazy { outline("info", false,
+        "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0",
+        "M12 11v5", "M12 8h.01"
+    ) }
     val Sync: ImageVector by lazy { outline("refresh-cw", false,
         "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
         "M21 3v5h-5",

@@ -68,6 +68,9 @@ class NativeUiParityTest {
                 Box(Modifier.width(360.dp).height(900.dp)) { RoomScreen(state.value, onAction = { actions += it }, playerContent = { Box(it) }) }
             }
         }
+        onNodeWithContentDescription("How sync works").performScrollTo().performClick()
+        onNodeWithText("Invite the room to sync").assertExists()
+        onNodeWithContentDescription("Close").performClick()
         onNodeWithText("Ask everyone to sync").performScrollTo().assertIsEnabled().performClick()
         runOnIdle { assertEquals<RoomAction>(RoomAction.SyncClicked, actions.last()); state.value = state.value.copy(fullscreenMode = true) }
         onNodeWithContentDescription("Ask everyone to sync").assertExists()

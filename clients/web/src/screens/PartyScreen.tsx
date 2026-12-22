@@ -1,3 +1,4 @@
+import { SyncHelp } from '../components/SyncHelp';
 import { publicLinkOrigin } from '../data/config';
 import { logHandledException } from '../data/sessionLog';
 import type { GroupSyncUi } from '../components/useGroupSync';
@@ -333,14 +334,17 @@ export function PartyScreen({
                 {t("Local playback") && <span className="eyebrow">{t("Local playback")}</span>}
                 <strong>{streamStatus === 'paused' ? t("Paused for you") : t("Playing for you")}</strong>
               </div>
-              <Button
-                variant="tonal"
-                icon={<RefreshCw size={19} aria-hidden="true" />}
-                onClick={live ? () => void live.onSync() : syncPlayback}
-                disabled={live ? !live.connected || live.syncing : false}
-              >
-                {live?.syncing ? t("Syncing…") : t("Sync to room")}
-              </Button>
+              <span className="sync-actions">
+                <Button
+                  variant="tonal"
+                  icon={<RefreshCw size={19} aria-hidden="true" />}
+                  onClick={live ? () => void live.onSync() : syncPlayback}
+                  disabled={live ? !live.connected || live.syncing : false}
+                >
+                  {live?.syncing ? t("Syncing…") : t("Sync to room")}
+                </Button>
+                <SyncHelp owner={isOwner} />
+              </span>
             </div>
           ) : null}
 

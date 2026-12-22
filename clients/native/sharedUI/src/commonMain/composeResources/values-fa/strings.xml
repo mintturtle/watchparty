@@ -92,6 +92,11 @@
   <string name="sample_video_url">https://media.example.org/film.mp4</string>
   <string name="speaking">در حال صحبت</string>
   <string name="stay">ماندن</string>
+  <string name="sync_help_label">همگام‌سازی چطور کار می‌کنه؟</string>
+  <string name="sync_help_owner_title">دعوت به همگام‌سازی</string>
+  <string name="sync_help_owner_body">وقتی دعوت می‌فرستی، ویدیوت همون‌جا متوقف می‌شه. فقط ویدیوی کسایی که قبول می‌کنن هم متوقف می‌شه. به محض اینکه یه نفر قبول کرد، می‌تونی پخش رو از همون لحظه با هم شروع کنی.</string>
+  <string name="sync_help_viewer_title">هماهنگ شدن با صاحب اتاق</string>
+  <string name="sync_help_viewer_body">همگام‌سازی ویدیوت رو جلو یا عقب می‌بره تا به زمان پخش صاحب اتاق برسی. اگه پخش اون متوقف باشه، ویدیوی تو هم متوقف می‌شه. پخش بقیه تغییری نمی‌کنه.</string>
   <string name="sync_to_room">همگام‌سازی با دورهمی</string>
   <string name="enter_fullscreen">تمام‌صفحه</string>
   <string name="exit_fullscreen">خروج از تمام‌صفحه</string>

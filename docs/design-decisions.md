@@ -724,3 +724,7 @@ The English and Persian landing pages use **WatchParty** for the visible brand, 
 ### Compact settings pickers
 
 On phone-sized layouts, avatar and theme choices snap to the horizontal center. A larger preview, checkmark and localized name identify the choice. Smaller neighboring items invite swiping. View all opens the full collection. Avatar changes are staged until Save, while color changes apply when the picker settles. Expanded layouts retain the spotlight avatar grid and Color garden.
+
+### Sync help
+
+An info button beside Sync in the room’s playback bar opens a dismissible popover. Viewers learn that only their playback changes. Owners learn when an invitation pauses playback and who joins the shared start. Opening help leaves playback and invitations unchanged.

@@ -92,6 +92,11 @@
     <string name="sample_video_url">https://media.example.org/film.mp4</string>
     <string name="speaking">Speaking</string>
     <string name="stay">Stay</string>
+    <string name="sync_help_label">How sync works</string>
+    <string name="sync_help_owner_title">Invite the room to sync</string>
+    <string name="sync_help_owner_body">Sending an invitation pauses your video and saves that moment. Only viewers who accept pause too. Once someone accepts, you can start together.</string>
+    <string name="sync_help_viewer_title">Match the owner’s playback</string>
+    <string name="sync_help_viewer_body">Sync moves your video forward or back to match the owner. If they’re paused, your video pauses too. Nobody else’s playback changes.</string>
     <string name="sync_to_room">Sync to room</string>
     <string name="enter_fullscreen">Enter fullscreen</string>
     <string name="exit_fullscreen">Exit fullscreen</string>

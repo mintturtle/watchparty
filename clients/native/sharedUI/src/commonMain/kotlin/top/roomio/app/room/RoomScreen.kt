@@ -48,6 +48,7 @@ import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -1697,6 +1698,35 @@ private fun AudioTrackChoice(
 }
 
 @Composable
+private fun SyncHelp(owner: Boolean) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        MaterialIconButton(WatchPartyIcons.Info, stringResource(Res.string.sync_help_label), onClick = { expanded = true })
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(max = 320.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+        ) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(if (owner) Res.string.sync_help_owner_title else Res.string.sync_help_viewer_title),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    MaterialIconButton(WatchPartyIcons.Close, stringResource(Res.string.close), onClick = { expanded = false })
+                }
+                Text(
+                    stringResource(if (owner) Res.string.sync_help_owner_body else Res.string.sync_help_viewer_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SyncBand(paused: Boolean, onSync: () -> Unit) {
     val status: @Composable () -> Unit = {
         val playbackLabel = stringResource(Res.string.local_playback)
@@ -1704,10 +1734,17 @@ private fun SyncBand(paused: Boolean, onSync: () -> Unit) {
         Text(stringResource(if (paused) Res.string.paused_for_you else Res.string.playing_for_you), style = MaterialTheme.typography.titleMedium)
     }
     val syncButton: @Composable () -> Unit = {
-        FilledTonalButton(enabled = LocalRoomSyncAction.current.enabled, onClick = onSync) {
-            Icon(WatchPartyIcons.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(roomSyncActionLabel())
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(
+                modifier = Modifier.weight(1f, fill = false),
+                enabled = LocalRoomSyncAction.current.enabled,
+                onClick = onSync,
+            ) {
+                Icon(WatchPartyIcons.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(roomSyncActionLabel())
+            }
+            SyncHelp(LocalRoomSyncAction.current.owner)
         }
     }
     Surface(
