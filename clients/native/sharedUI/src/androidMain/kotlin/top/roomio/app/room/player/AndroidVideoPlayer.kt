@@ -88,7 +88,7 @@ internal actual fun rememberPlatformVideoPlayer(
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 log.i("player.tracks groups=${tracks.groups.size}")
-                handle.selectPendingSubtitle()
+                handle.selectPendingTracks()
                 currentOnStateChanged(handle.toVideoPlayerState())
             }
 
@@ -229,6 +229,7 @@ internal class ExoPlayerVideoPlayerHandle(
         baseMediaItem = MediaItem.fromUri(url)
         externalSubtitle = null
         pendingSubtitleLabel = null
+        restoreAudioSelection = false
         player.setMediaItem(baseMediaItem!!)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -242,6 +243,7 @@ internal class ExoPlayerVideoPlayerHandle(
     private var baseMediaItem: MediaItem? = null
     private var externalSubtitle: MediaItem.SubtitleConfiguration? = null
     private var pendingSubtitleLabel: String? = null
+    private var restoreAudioSelection = false
     private var audioTrackSelectionId: String? = null
 
     internal fun toVideoPlayerState(): VideoPlayerState {
@@ -291,6 +293,7 @@ internal class ExoPlayerVideoPlayerHandle(
     }
 
     override fun selectAudioTrack(trackId: String?) {
+        restoreAudioSelection = false
         val parameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
@@ -321,6 +324,9 @@ internal class ExoPlayerVideoPlayerHandle(
         file.mimeType?.let(builder::setMimeType)
         externalSubtitle = builder.build()
         pendingSubtitleLabel = file.label
+        // A sidecar adds a text group to the same source. The original audio
+        // indices still apply, but the override must target the rebuilt group.
+        restoreAudioSelection = audioTrackSelectionId != null
         val mediaItem = source.buildUpon()
             .setSubtitleConfigurations(listOfNotNull(externalSubtitle))
             .build()
@@ -332,12 +338,17 @@ internal class ExoPlayerVideoPlayerHandle(
             .build()
         player.setMediaItem(mediaItem, position)
         player.prepare()
-        selectPendingSubtitle()
+        selectPendingTracks()
         player.playWhenReady = shouldPlay
         log.i("player.subtitle loaded")
     }
 
-    internal fun selectPendingSubtitle() {
+    internal fun selectPendingTracks() {
+        // Media3 reports an empty list first. Wait for the source tracks
+        // before validating and reapplying the manual selection.
+        if (restoreAudioSelection && player.currentTracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
+            selectAudioTrack(audioTrackSelectionId)
+        }
         val expectedLabel = pendingSubtitleLabel ?: return
         player.currentTracks.groups.forEachIndexed { groupIndex, group ->
             if (group.type != C.TRACK_TYPE_TEXT) return@forEachIndexed
@@ -392,6 +403,7 @@ internal class ExoPlayerVideoPlayerHandle(
         baseMediaItem = null
         externalSubtitle = null
         pendingSubtitleLabel = null
+        restoreAudioSelection = false
         audioTrackSelectionId = null
     }
 }

@@ -43,3 +43,28 @@ To test handler delivery without domain verification, use:
 adb shell am start -W -a android.intent.action.VIEW \
   -d 'https://watchparty.top/?invite=ABCD2345' -p top.watchparty.app
 ```
+
+### Android audio selection during subtitle import
+
+Generate a local two-tone fixture with FFmpeg. The first audio track plays
+440 Hz and the second plays 880 Hz.
+
+```sh
+ffmpeg -f lavfi -i 'color=size=320x180:rate=12:duration=60' \
+  -f lavfi -i 'sine=frequency=440:duration=60' \
+  -f lavfi -i 'sine=frequency=880:duration=60' \
+  -map 0:v -map 1:a -map 2:a -c:v libx264 -c:a aac \
+  -metadata:s:a:0 language=fas -metadata:s:a:1 language=eng \
+  -disposition:a:0 default -disposition:a:1 0 tones.mkv
+printf '1\n00:00:00,000 --> 00:00:59,000\nExternal caption\n\n' > external.srt
+```
+
+1. Play the fixture on Android and select the track with the opposite pitch
+   from Automatic. Note the selected language and pitch.
+2. Import `external.srt`. Check that the caption appears, the language stays
+   selected and the pitch stays the same. Repeat the import.
+3. Reopen the video, select the other pitch again and pause before importing.
+   Check that playback stays paused at the same position. Resume and verify
+   the pitch matches the selected language.
+4. Choose Automatic and import again. Verify the original pitch and Automatic
+   selection survive. Repeat with MP4 by changing the output extension.
