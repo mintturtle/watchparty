@@ -2297,6 +2297,21 @@ input[type="range"]::-moz-range-thumb {
   overflow-y: auto;
 }
 
+/* AVPlayer centers the ASS box on the video. Count the lower letterbox
+   toward the space needed by the bar, leaving top and middle cues alone. */
+.media-player:is(:fullscreen, .is-fullscreen) .integrated-player .ASS-box {
+  container-type: size;
+}
+
+.media-player:is(:fullscreen, .is-fullscreen):not(.controls-hidden) .ASS-dialogue[style*="--ass-align-v: 100%"] {
+  translate: 0 min(0px, 50dvh - 50cqh - var(--controls-height, 0px));
+}
+
+/* Imported WebVTT tracks are painted by Chrome, including inside AVPlayer. */
+.media-player:is(:fullscreen, .is-fullscreen):not(.controls-hidden) video::-webkit-media-text-track-container {
+  translate: 0 calc(-8px - var(--controls-height, 0px));
+}
+
 .media-player.controls-hidden .player-controls {
   visibility: hidden;
   pointer-events: none;

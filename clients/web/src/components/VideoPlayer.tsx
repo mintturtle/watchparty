@@ -3,7 +3,7 @@ import type { PlayerSyncBridge } from './playerSync';
 import type { MutableRefObject, ReactNode } from 'react';
 import { diagnosticEvent } from '../data/sessionLog';
 import { t } from '../i18n';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import Hls from 'hls.js';
 import { AudioLines, FastForward, Fullscreen, Mic, MicOff, Minimize2, Pause, Play, RefreshCw, Rewind, Subtitles, Volume2, VolumeX } from 'lucide-react';
 import { Button, Dialog, IconButton, LoadingIndicator, StatusCard } from './Material';
@@ -169,6 +169,20 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
   }, []);
 
   const expanded = fullscreen || fallbackFullscreen;
+  useLayoutEffect(() => {
+    const controls = controlsRef.current;
+    const surface = containerRef.current;
+    if (!expanded || !controls || !surface) return;
+    const measure = () => surface.style.setProperty('--controls-height', `${controls.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(controls, { box: 'border-box' });
+    return () => {
+      observer.disconnect();
+      surface.style.removeProperty('--controls-height');
+    };
+  }, [expanded]);
+
   const revealControls = () => { setControlsVisible(true); setActivity(value => value + 1); };
   useEffect(() => {
     if (!expanded || !controlsVisible || trackDialog || paused || error || blocked) return;

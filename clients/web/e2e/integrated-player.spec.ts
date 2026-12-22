@@ -418,3 +418,32 @@ test('browser player retry uses the current position after an earlier fallback',
   expect(await video.evaluate(v => v.currentTime)).toBeCloseTo(15, 0);
   expect(await video.evaluate(v => v.paused)).toBe(true);
 });
+
+test('fullscreen subtitles clear the controls when revealed and paused', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await mediaSource(page);
+  await openPlayer(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Subtitles').click();
+  await page.getByRole('radio', { name: 'Persian · fas', exact: true }).check();
+  await button('Enter fullscreen').click();
+  const cue = page.locator('.ASS-dialogue');
+  const controls = page.locator('.player-controls');
+  await expect(cue).toContainText('سلام دنیا');
+  const bottom = () => cue.evaluate(el => el.getBoundingClientRect().bottom);
+  const checkClear = async () => {
+    await expect(controls).toBeVisible();
+    expect(await bottom()).toBeLessThan(await controls.evaluate(el => el.getBoundingClientRect().top));
+  };
+  await expect(page.locator('.media-player:fullscreen')).toBeVisible();
+  await checkClear();
+  await page.mouse.click(200, 200);
+  await expect(controls).toBeHidden();
+  const hiddenBottom = await bottom();
+  await page.mouse.move(300, 200);
+  await checkClear();
+  expect(await bottom()).toBeLessThan(hiddenBottom);
+  await button('Pause').click();
+  await expect(button('Play')).toBeVisible();
+  await checkClear();
+});
