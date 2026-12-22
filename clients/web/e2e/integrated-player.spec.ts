@@ -396,7 +396,9 @@ test('retrying a buffering MKV resumes the same movie position', async ({ page }
   await openPlayer(page);
   const video = page.locator('.integrated-player video');
   await page.evaluate(() => (window as any).syncPlayerTo(18000));
-  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(17.9);
+  // Wait for playback to advance past the seek. Its delayed playing event
+  // would otherwise dismiss the simulated buffering state.
+  await expect.poll(() => video.evaluate(v => !v.seeking && !v.paused && v.currentTime > 18.5)).toBe(true);
   await page.clock.install();
   await video.evaluate(v => {
     v.dataset.beforeRetry = 'true';
@@ -421,6 +423,10 @@ test('retry after a paused MKV errors restores the frame and stays paused', asyn
   await openPlayer(page);
   const video = page.locator('.integrated-player video');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Audio tracks', exact: true }).click();
+  await page.getByRole('radio', { name: 'English · eng', exact: true }).check();
+  await page.getByRole('button', { name: 'Subtitles', exact: true }).click();
+  await page.getByRole('radio', { name: 'Persian · fas', exact: true }).check();
   await seek(page, 15);
   await expect.poll(() => page.evaluate(() => (window as any).playerReports.some(
     (report: {positionMs: number; playing: boolean}) => report.positionMs >= 14900 && !report.playing,
@@ -434,6 +440,11 @@ test('retry after a paused MKV errors restores the frame and stays paused', asyn
   await expect.poll(() => video.evaluateAll(v => (v[0] as HTMLVideoElement)?.currentTime ?? 0)).toBeCloseTo(15, 0);
   await expect(page.getByRole('button', { name: 'Play video', exact: true })).toBeVisible();
   await expect.poll(() => video.evaluate(v => v.paused)).toBe(true);
+  await page.getByRole('button', { name: 'Audio tracks', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'English · eng', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Subtitles', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Persian · fas', exact: true })).toBeChecked();
 });
 
 test('browser player retry uses the current position after an earlier fallback', async ({ page }) => {
@@ -481,4 +492,67 @@ test('fullscreen subtitles clear the controls when revealed and paused', async (
   await button('Pause').click();
   await expect(button('Play')).toBeVisible();
   await checkClear();
+});
+
+for (const off of [false, true]) test(`local MKV accepts replacement subtitles before first play (off=${off})`, async ({ page }) => {
+  await page.goto('/e2e/player.html?local');
+  await page.getByLabel('Local video').setInputFiles({ name: 'movie.mkv', mimeType: 'video/x-matroska', buffer: await source });
+  const play = page.getByRole('button', { name: 'Play video', exact: true });
+  const subtitles = page.getByRole('button', { name: 'Subtitles', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Subtitles', exact: true });
+  await expect(play).toBeVisible();
+  for (const name of ['First', 'Second']) {
+    await subtitles.click();
+    await page.getByLabel('Local subtitle file', { exact: true }).setInputFiles({
+      name: name + '.srt', mimeType: 'application/x-subrip',
+      buffer: Buffer.from(`1\n00:00:00,000 --> 00:00:25,000\n${name}\n`),
+    });
+    await expect(dialog).toBeHidden();
+    await expect(play).toBeVisible();
+  }
+  await subtitles.click();
+  const local = dialog.getByRole('radio', { name: 'Second.srt' });
+  await expect(local).toBeChecked();
+  if (off) await dialog.getByRole('radio', { name: 'Off', exact: true }).check();
+  else await dialog.getByRole('button', { name: 'Done' }).click();
+  await play.click();
+  const video = page.locator('.integrated-player video');
+  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(0.3);
+  if (off) {
+    expect(await video.evaluate(v => Array.from(v.textTracks).some(track => track.mode === 'showing'))).toBe(false);
+    await subtitles.click();
+    await local.check();
+  }
+  await expect.poll(() => video.evaluate(v => Array.from(v.textTracks, track =>
+    Array.from(track.activeCues ?? [], cue => (cue as VTTCue).text)))).toEqual([['Second']]);
+  await expect(page.getByTestId('player-notice')).toHaveCount(0);
+});
+
+test('software HEVC recovers from a keyframe beyond a paused seek target', async ({ page }) => {
+  await page.addInitScript(() => {
+    const supports = MediaSource.isTypeSupported.bind(MediaSource);
+    MediaSource.isTypeSupported = type => !/hvc1|hev1/i.test(type) && supports(type);
+  });
+  await page.goto('/e2e/player.html?local');
+  await page.getByLabel('Local video').setInputFiles({
+    name: 'movie.mkv', mimeType: 'video/x-matroska',
+    buffer: await readFile(new URL('./fixtures/player-mkv/hevc-main10.mkv', import.meta.url)),
+  });
+  const play = page.getByRole('button', { name: 'Play video', exact: true });
+  await play.click();
+  const time = () => page.evaluate(() => Number((window as any).AVPlayer.Instances[0].getStats().videoCurrentTime));
+  await expect.poll(time).toBeGreaterThan(100);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(play).toBeVisible();
+  await page.evaluate(() => {
+    const player = (window as any).AVPlayer.Instances[0];
+    const original = player.seek.bind(player);
+    // Simulate an MKV index returning the following cluster on the first seek.
+    player.seek = (target: bigint) => original(target === 5000n ? 7000n : target);
+  });
+  await seek(page, 5);
+  await expect.poll(time, { timeout: 10000 }).toBeGreaterThanOrEqual(4900);
+  await expect(play).toBeVisible({ timeout: 10000 });
+  expect(await time()).toBeLessThan(5450);
+  await expect(page.getByTestId('player-notice')).toHaveCount(0);
 });
