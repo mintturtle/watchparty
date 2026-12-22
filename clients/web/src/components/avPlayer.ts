@@ -5,7 +5,13 @@ import { plainCueText } from './subtitles';
 export type PlayerMedia = Pick<HTMLVideoElement, 'currentTime' | 'duration' | 'paused' | 'ended' | 'seeking' | 'readyState' | 'error' | 'buffered' | 'seekable' | 'volume' | 'muted' | 'play' | 'pause'>;
 export interface SourceTrack { id: string; name: string }
 interface Stream { id: number; mediaType: string; metadata: Record<string, string>; codecparProxy: { codecId: number } }
+// The pinned libmedia ASS renderer keeps compiled dialogue for redraws on resize.
+interface ActiveDialogue { start: number; end: number; __dialogue: unknown }
 interface RuntimePlayer {
+  subtitleRender?: {
+    getDelay(): bigint;
+    render: { store: { actives: ActiveDialogue[] }; framing(dialogue: unknown): void };
+  };
   currentTime: bigint;
   load(url: string | File, options?: unknown): Promise<void>;
   play(options?: unknown): Promise<void>;
@@ -38,6 +44,8 @@ interface Callbacks {
   state(state: 'playing' | 'paused' | 'buffering' | 'ended'): void;
   update(): void;
   error(message: string): void;
+  subtitleError?(message: string): void;
+  seekMissed?(): void;
   startRequested?(): void;
   pauseRequested?(): void;
 }
@@ -87,6 +95,7 @@ export class AvMedia implements PlayerMedia {
   private volumeValue = 1;
   private mutedValue = false;
   private mediaError: MediaError | null = null;
+  private pendingSubtitle?: { content: string; name: string; selected: boolean };
   private localTrack: HTMLTrackElement | null = null;
   private localCanvasSubtitleId?: number;
   private localUrl: string | null = null;
@@ -119,7 +128,7 @@ export class AvMedia implements PlayerMedia {
     this.chain = this.ready;
   }
 
-  private get softwarePlayback() { return this.localHevc && this.player?.isMSE() === false; }
+  get softwarePlayback() { return this.localHevc && this.player?.isMSE() === false; }
 
   private codecResource(type: string, codecId?: number) {
     if (!this.localHevc) return null;
@@ -177,7 +186,20 @@ export class AvMedia implements PlayerMedia {
       preLoadTime: this.localFile ? 4 : 30, getWasm: (type: string, codecId?: number) => this.codecResource(type, codecId),
     });
     const listen = (name: string, action: () => void) => player.on(name, () => { if (!this.closed) action(); });
-    listen('played', () => { this.attachNativeVideo(); if (this.previewing) return; this.pausedValue = false; this.endedValue = false; this.seekingValue = false; this.callbacks.state(this.softwarePlayback && this.readyState < 2 ? 'buffering' : 'playing'); this.callbacks.update(); });
+    listen('played', () => {
+      this.attachNativeVideo();
+      const pending = this.pendingSubtitle;
+      if (pending?.selected) {
+        void this.importSubtitle(pending.content, pending.name).catch(reason => {
+          if (this.closed || reason?.name === 'AbortError') return;
+          logHandledException('avPlayer.pendingSubtitle', reason);
+          this.callbacks.subtitleError?.(t("Unable to display that subtitle file. Choose another file."));
+        });
+      }
+      if (this.previewing) return;
+      this.pausedValue = false; this.endedValue = false; this.seekingValue = false;
+      this.callbacks.state(this.softwarePlayback && this.readyState < 2 ? 'buffering' : 'playing'); this.callbacks.update();
+    });
     listen('firstVideoRendered', () => {
       if (this.softwarePlayback && !this.previewing && !this.paused && !this.pendingSeeks) this.callbacks.state('playing');
       this.callbacks.update();
@@ -239,18 +261,25 @@ export class AvMedia implements PlayerMedia {
   }
   get currentTime() { return this.loaded ? this.video()?.currentTime ?? Number(this.player?.currentTime ?? 0n) / 1000 : 0; }
   set currentTime(value: number) {
-    void this.seek(value).catch((handledError) => {
+    void this.seekTo(value, undefined, this.softwarePlayback).catch((handledError) => {
       logHandledException("avPlayer.handler.6", handledError); return this.fail(t("Unable to seek this video. Retry the video.")); });
   }
   seek(seconds: number) { return this.seekTo(seconds); }
-  private seekTo(target: number | (() => number), audioId?: number): Promise<unknown> {
+  private seekTo(target: number | (() => number), audioId?: number, coalesce = false): Promise<unknown> {
+    const startAfter = coalesce ? performance.now() + 250 : 0;
     const revision = audioId === undefined ? ++this.seekRevision : this.seekRevision;
+    const superseded = () => audioId === undefined && revision !== this.seekRevision;
     this.preparedRange = emptyRanges;
     this.seekingValue = true; this.pendingSeeks++;
     return this.enqueue(async player => {
-      // Range inputs emit repeatedly during a drag. Only the newest queued
-      // target matters; replaying every intermediate position stalls seeking.
-      if (audioId === undefined && revision !== this.seekRevision) return;
+      // A software seek can occupy the decoder for seconds. Let a burst of
+      // slider inputs settle before decoding, keeping play/pause in queue order.
+      if (superseded()) return;
+      const delay = startAfter - performance.now();
+      if (delay > 0) {
+        await new Promise(resolve => window.setTimeout(resolve, delay));
+        if (this.closed || superseded()) return;
+      }
       if (audioId !== undefined && player.getSelectedAudioStreamId() === audioId) return;
       const value = typeof target === 'function' ? target() : target;
       const paused = this.pausedValue || !!this.video()?.paused;
@@ -263,11 +292,21 @@ export class AvMedia implements PlayerMedia {
         // Same-codec AVPlayer switches only reconnect the demuxer, leaving old
         // MSE audio buffered. Flush at the local position so the chosen track is
         // audible immediately, including when returning to Automatic.
+        // The flush resets the subtitle renderer. A cue that started before
+        // the new keyframe may never be demuxed again.
+        const subtitles = audioId !== undefined ? player.subtitleRender : undefined;
+        const active = subtitles?.render.store.actives.slice();
         if (audioId !== undefined) await player.selectAudio(audioId);
         const previousFrames = this.softwarePlayback ? player.getStats().videoFrameRenderCount : 0n;
         await player.seek(BigInt(Math.round(value * 1000)));
         const video = this.video();
-        if (this.softwarePlayback) await this.waitForSoftwareFrame(player, value, previousFrames);
+        if (this.softwarePlayback) {
+          // A new target can arrive while the decoder is already seeking.
+          // Finish cleanup without waiting for a frame we no longer need.
+          if (!await this.waitForSoftwareFrame(player, value, previousFrames, superseded)) {
+            this.callbacks.seekMissed?.();
+          }
+        }
         if (!this.closed && video) {
           // AVPlayer can land on the preceding keyframe (597s for a 600s
           // request in the stakeholder's file). Align within the MSE buffer,
@@ -286,6 +325,13 @@ export class AvMedia implements PlayerMedia {
         if (!this.closed && paused && video) {
           // The silent preview has decoded the target. Restore the local pause.
           if (!video.paused) await player.pause();
+        }
+        if (!this.closed && subtitles && active?.length && subtitles === player.subtitleRender
+            && !subtitles.render.store.actives.length) {
+          const time = this.currentTime - Number(subtitles.getDelay()) / 1000;
+          for (const cue of active) {
+            if (cue.start <= time && time < cue.end) subtitles.render.framing(cue.__dialogue);
+          }
         }
         this.pausedValue = paused || !!video?.ended;
       } finally {
@@ -311,11 +357,26 @@ export class AvMedia implements PlayerMedia {
     return this.video()?.readyState ?? 0;
   }
   get canSeek() { return !!this.seekable.length || (this.softwarePlayback && Number.isFinite(this.duration)); }
-  private waitForSoftwareFrame(player: RuntimePlayer, target: number, previousFrames: bigint) {
-    return this.waitForMedia(() => {
+  private async waitForSoftwareFrame(player: RuntimePlayer, target: number, previousFrames: bigint, superseded: () => boolean) {
+    // Matroska can land on the following keyframe. Once the clock has
+    // overshot, waiting for it to come back only triggers the stall timeout.
+    // Back up at most twice and let the muted decoder advance to the target.
+    let seekFrom = target;
+    const backtracks = [3, 9];
+    for (let attempt = 0; ; attempt++) {
+      await this.waitForMedia(() => {
+        if (superseded()) return true;
+        const stats = player.getStats();
+        return stats.videoFrameRenderCount > previousFrames && Number(stats.videoCurrentTime) / 1000 >= target - 0.1;
+      });
+      if (superseded()) return true;
       const stats = player.getStats();
-      return stats.videoFrameRenderCount > previousFrames && Math.abs(Number(stats.videoCurrentTime) / 1000 - target) < 0.45;
-    });
+      if (Number(stats.videoCurrentTime) / 1000 <= target + 0.45) return true;
+      if (attempt === backtracks.length || seekFrom === 0) return false;
+      previousFrames = stats.videoFrameRenderCount;
+      seekFrom = Math.max(0, target - backtracks[attempt]);
+      await player.seek(BigInt(Math.round(seekFrom * 1000)));
+    }
   }
   get error() { return this.mediaError ?? this.video()?.error ?? null; }
   get buffered() { return this.video()?.buffered ?? this.preparedRange; }
@@ -350,24 +411,47 @@ export class AvMedia implements PlayerMedia {
     const target = positionMs / 1000;
     // A freshly decoded beginning already has the requested frame. Seeking the
     // MSE demuxer back to zero here can flush its first packets during startup.
-    if (!(target === 0 && (this.currentTime < 0.5 || this.buffered.length > 0 && this.buffered.start(0) <= 0.25))) await this.seekTo(target);
+    const software = this.softwarePlayback;
+    if (software) {
+      // The canvas path below already seeks and verifies a fresh frame.
+      // Invalidate any previous readiness before starting that single pass.
+      this.preparedRange = emptyRanges;
+      this.seekRevision++;
+    } else if (!(target === 0 && (this.currentTime < 0.5 || this.buffered.length > 0 && this.buffered.start(0) <= 0.25))) {
+      await this.seekTo(target);
+    }
+    const revision = this.seekRevision;
+    const superseded = () => this.localHevc && revision !== this.seekRevision;
+    const checkCurrent = () => {
+      if (this.closed || superseded()) throw new DOMException('Preparation superseded', 'AbortError');
+    };
     await this.enqueue(async player => {
+      checkCurrent();
       this.previewing = true;
       player.setVolume(0);
       try {
         const previousFrames = this.localHevc ? player.getStats().videoFrameRenderCount : 0n;
         await player.play();
         const video = this.video();
+        // libmedia may choose the canvas renderer only on first play.
         if (this.softwarePlayback) {
+          checkCurrent();
           if (Math.abs(this.currentTime - target) >= 0.25) await player.seek(BigInt(Math.round(target * 1000)));
-          await this.waitForSoftwareFrame(player, target, previousFrames);
+          if (!await this.waitForSoftwareFrame(player, target, previousFrames, superseded)) {
+            throw new Error('Software decoder missed sync target');
+          }
+          checkCurrent();
           await player.pause();
           // Verify libmedia has read the required audio and video packets before scheduling playback.
           const requiredEnd = Math.min(positionMs + 2000, this.duration * 1000);
           let horizon = 0;
           const deadline = performance.now() + 30000;
           while (!this.closed && performance.now() < deadline) {
+            // A timeout restores the old position via a new seek. Release
+            // the decoder queue instead of making that seek wait 30 seconds.
+            checkCurrent();
             horizon = Math.min(await player.getPacketHorizon(), this.duration * 1000);
+            checkCurrent();
             if (horizon >= requiredEnd) break;
             await new Promise(resolve => window.setTimeout(resolve, 50));
           }
@@ -401,6 +485,10 @@ export class AvMedia implements PlayerMedia {
     else await this.seekTo(() => this.currentTime, Number(id.slice(3)));
   }
   async selectSubtitle(id: string) {
+    if (this.pendingSubtitle) {
+      this.pendingSubtitle.selected = id === 'local';
+      if (id === 'local') return this.importSubtitle(this.pendingSubtitle.content, this.pendingSubtitle.name);
+    }
     if (this.localTrack) this.localTrack.track.mode = id === 'local' ? 'showing' : 'disabled';
     if (id === 'off') { this.container.dataset.subtitles = 'off'; return; }
     if (id === 'local') {
@@ -422,6 +510,13 @@ export class AvMedia implements PlayerMedia {
   async importSubtitle(content: string, name: string) {
     await this.ready;
     if (this.closed) return;
+    // Local files open paused. AVPlayer only chooses the renderer on first
+    // play, so retain the parsed cues without starting playback or blocking UI.
+    if (this.localFile && !this.video() && !this.softwarePlayback) {
+      this.pendingSubtitle = { content, name, selected: true };
+      return;
+    }
+    this.pendingSubtitle = undefined;
     if (this.softwarePlayback) {
       await this.enqueue(async player => {
         // The libmedia demuxer consumes a blank line to finish the final cue.

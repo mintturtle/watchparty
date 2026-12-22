@@ -137,15 +137,25 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
   const automaticAudioId = useRef<string | null>(null);
   const localTrackRef = useRef<HTMLTrackElement | null>(null);
   const pointerActive = useRef(false);
+  const scrubPointer = useRef<number | null>(null);
   const keyboardInteraction = useRef(false);
   const [subtitleId, setSubtitleId] = useState('off');
-  const [localSubtitle, setLocalSubtitle] = useState<{ url: string; name: string } | null>(null);
+  const [localSubtitle, setLocalSubtitle] = useState<{ url: string; name: string; content: string } | null>(null);
   const appliedRequest = useRef<string | undefined>(undefined);
   const fallbackUsed = useRef(false);
   const lastPlayback = useRef<ReturnType<typeof checkpoint>>(null);
   const retryPlayback = useRef<ReturnType<typeof checkpoint>>(null);
+  const requestedSeek = useRef<ReturnType<typeof checkpoint>>(null);
+  // Stream IDs change on reload, but track order within the same file is
+  // stable. Keep the original choices across repeated Retry attempts.
+  const savedTracks = useRef<{ audio: number; subtitle: number; local: typeof localSubtitle } | null>(null);
   const retryVideo = () => {
-    retryPlayback.current ??= checkpoint(media()) ?? lastPlayback.current;
+    if (integrated) savedTracks.current ??= {
+      audio: audio.findIndex(track => track.id === audioSelection.current),
+      subtitle: subtitles.findIndex(track => track.id === subtitleSelection.current),
+      local: subtitleSelection.current === 'local' ? localSubtitle : null,
+    };
+    retryPlayback.current ??= requestedSeek.current ?? checkpoint(media()) ?? lastPlayback.current;
     setRetry(value => value + 1);
   };
   const handoff = useRef<{ position: number; playing: boolean; volume: number; muted: boolean; audio?: string; subtitle?: string } | null>(null);
@@ -224,9 +234,12 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
     let failed = false;
     let startupReady = false;
     const resume = retryPlayback.current;
+    requestedSeek.current = null;
+    const retryTracks = integrated ? savedTracks.current : null;
+    if (!integrated) savedTracks.current = null;
     importGeneration.current++; setImporting(false); setSubtitleError('');
-    setStatus('loading'); setReady(false); setError(''); setBlocked(false); setPosition(0); setDuration(NaN); setBuffered(0); setLive(false); setAudio([]); setSubtitles([]); setUnsupportedSubtitles(0); if (!handoff.current) setLocalSubtitle(null); automaticAudioId.current = null;
-    // A local Retry rebuilds the source and returns track selection to its defaults.
+    scrubPointer.current = null;
+    setStatus('loading'); setReady(false); setError(''); setBlocked(false); setPosition(0); setDuration(NaN); setBuffered(0); setLive(false); setAudio([]); setSubtitles([]); setUnsupportedSubtitles(0); if (!handoff.current && !retryTracks?.local) setLocalSubtitle(null); automaticAudioId.current = null;
     audioSelection.current = 'automatic'; setAudioId('automatic');
     if (!handoff.current || selections.current.subtitleId !== 'local') { subtitleSelection.current = 'off'; setSubtitleId('off'); }
     const fallback = () => {
@@ -253,7 +266,10 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
       if (!active || failed) return;
       const current = media()!;
       if (current.readyState >= 2) startupReady = true;
-      if (!current.seeking) setPosition(current.currentTime);
+      if (!current.seeking) {
+        requestedSeek.current = null;
+        if (scrubPointer.current === null) setPosition(current.currentTime);
+      }
       if (!retryPlayback.current) lastPlayback.current = checkpoint(current) ?? lastPlayback.current;
       setDuration(current.duration); setPaused(current.paused); setVolume(current.volume); setMuted(current.muted);
       if (current.duration === Infinity) setLive(true);
@@ -310,9 +326,15 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
         window.clearTimeout(startupTimer);
         startupTimer = undefined;
       };
+      let retryAudio: string | undefined;
+      let retrySubtitle: string | undefined;
       const engine = new AvMedia(engineSurfaceRef.current!, url, {
         tracks: (audio, subtitles, automatic, unsupported) => {
           if (!active || failed) return;
+          if (retryTracks) {
+            retryAudio = audio[retryTracks.audio]?.id;
+            retrySubtitle = subtitles[retryTracks.subtitle]?.id;
+          }
           setAudio(audio); setSubtitles(subtitles); automaticAudioId.current = automatic; setUnsupportedSubtitles(unsupported);
         },
         state: state => {
@@ -322,6 +344,13 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
           else pause();
         },
         update, error: fail,
+        seekMissed: () => { if (active && !failed) callbacks.current.onNotify(t("Seeking is unavailable for this video.")); },
+        subtitleError: message => {
+          if (!active || failed || subtitleSelection.current !== 'local') return;
+          selectSubtitle('off');
+          setSubtitleError(message);
+          setTrackDialog('subtitles');
+        },
         startRequested: localFile ? watchStartup : undefined,
         pauseRequested: localFile ? stopWatchingStartup : undefined,
       }, localFile ?? downloadedCopy);
@@ -334,9 +363,38 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
         }
         // A local selection opens paused. Its first decoded frame is only due
         // after Play or sync preparation, even though tracks are available now.
-        if (resume) {
-          if (resume.position > 0 && Number.isFinite(engine.duration)) await engine.seek(Math.min(resume.position, engine.duration));
+        if (resume || retryTracks) {
+          if (resume && resume.position > 0 && Number.isFinite(engine.duration)) await engine.seek(Math.min(resume.position, engine.duration));
           if (!active || failed) return;
+          // A track error should not force an otherwise playable movie
+          // into browser fallback.
+          if (retryAudio) {
+            try {
+              await engine.selectAudio(retryAudio);
+              if (!active || failed) return;
+              audioSelection.current = retryAudio; setAudioId(retryAudio);
+            } catch (reason) {
+              if (!active || failed) return;
+              logHandledException('VideoPlayer.retryAudio', reason);
+              callbacks.current.onNotify(t("Unable to select that audio track. Choose another track."));
+            }
+          }
+          const local = retryTracks?.local;
+          const selected = local ? 'local' : retrySubtitle;
+          if (selected) {
+            try {
+              if (local) await engine.importSubtitle(local.content, local.name);
+              else await engine.selectSubtitle(selected);
+              if (!active || failed) return;
+              subtitleSelection.current = selected; setSubtitleId(selected);
+            } catch (reason) {
+              if (!active || failed) return;
+              logHandledException('VideoPlayer.retrySubtitle', reason);
+              setSubtitleError(t("Unable to display that subtitle file. Choose another file."));
+              setTrackDialog('subtitles');
+            }
+          }
+          savedTracks.current = null;
           retryPlayback.current = null;
           canplay();
           autoplay();
@@ -432,7 +490,12 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
     diagnosticEvent('player.seek_requested', { seconds: Math.round(value) });
     const video = media();
     if (!video || !ready || !Number.isFinite(video.duration) || live) return;
-    try { const target = Math.max(0, Math.min(value, video.duration)); video.currentTime = target; setPosition(target); }
+    try {
+      const target = Math.max(0, Math.min(value, video.duration));
+      if (engineRef.current?.softwarePlayback) requestedSeek.current = { position: target, playing: !video.paused };
+      video.currentTime = target;
+      setPosition(target);
+    }
     catch (handledError) { logHandledException("VideoPlayer.MediaPlayer.seek.5", handledError);  callbacks.current.onNotify(t("Seeking is unavailable for this video.")); }
   };
   const selectSubtitle = (value: string) => {
@@ -490,8 +553,8 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
       if (engineRef.current) {
         await engineRef.current.importSubtitle(content, file.name);
         if (generation !== importGeneration.current || !engineRef.current) return;
-        setLocalSubtitle({ url: URL.createObjectURL(new Blob([content], { type: 'text/vtt' })), name: file.name });
-      } else setLocalSubtitle({ url: URL.createObjectURL(new Blob([content], { type: 'text/vtt' })), name: file.name });
+      }
+      setLocalSubtitle({ url: URL.createObjectURL(new Blob([content], { type: 'text/vtt' })), name: file.name, content });
       subtitleSelection.current = 'local'; setSubtitleId('local'); setTrackDialog(null);
     } catch (reason) {
       logHandledException("VideoPlayer.MediaPlayer.importSubtitle.8", reason);
@@ -528,7 +591,25 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
     </div>
     <div ref={controlsRef} className="player-controls" onPointerDown={() => { pointerActive.current = true; revealControls(); }} onPointerUp={() => { pointerActive.current = false; revealControls(); }} onPointerCancel={() => { pointerActive.current = false; revealControls(); }} onBlur={revealControls}>
       {blocked && <StatusCard title={t("Ready to play")}>{t("Select Play to start the video on this device.")}</StatusCard>}
-      {live ? <span className="player-live"><span aria-hidden="true">●</span> {t("Live")}</span> : <label className="player-progress"><span className="sr-only">{t("Playback position")}</span><input type="range" min={0} max={seekable ? duration : 1} step="0.1" value={seekable ? Math.min(position, duration) : 0} disabled={!seekable || syncLocked} onChange={event => seek(Number(event.target.value))} aria-valuetext={time(position)} style={{ '--range-progress': `${seekable ? position / duration * 100 : 0}%` } as CSSProperties} /></label>}
+      {live ? <span className="player-live"><span aria-hidden="true">●</span> {t("Live")}</span> : <label className="player-progress"><span className="sr-only">{t("Playback position")}</span><input type="range" min={0} max={seekable ? duration : 1} step="0.1" value={seekable ? Math.min(position, duration) : 0} disabled={!seekable || syncLocked} onPointerDown={event => {
+        if (!event.isPrimary || event.button !== 0 || !engineRef.current?.softwarePlayback) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        scrubPointer.current = event.pointerId;
+      }}
+      onChange={event => {
+        const target = event.currentTarget.valueAsNumber;
+        if (scrubPointer.current === null) seek(target);
+        else setPosition(target);
+      }}
+      onPointerUp={event => {
+        if (scrubPointer.current !== event.pointerId) return;
+        scrubPointer.current = null;
+        seek(event.currentTarget.valueAsNumber);
+      }}
+      onLostPointerCapture={event => {
+        if (scrubPointer.current === event.pointerId) scrubPointer.current = null;
+      }}
+      aria-valuetext={time(position)} style={{ '--range-progress': `${seekable ? position / duration * 100 : 0}%` } as CSSProperties} /></label>}
       <div className="player-controls__row">
         <span className="player-time">{time(position)} {!live && <span>/ {time(duration)}</span>}<span className="sr-only"> {t("Buffered to")}{time(buffered)}</span></span>
         <div className="transport" role="group" aria-label={t("Playback controls")}>

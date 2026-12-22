@@ -19,9 +19,16 @@
     window.syncPlayerTo = (positionMs) => setSyncTarget({ requestId: crypto.randomUUID(), positionMs });
     const [micMuted, setMicMuted] = useState(true);
     const [notice, setNotice] = useState('');
+    const [local, setLocal] = useState();
+    if (params.has('local') && !local) {
+      return React.createElement('input', { type: 'file', 'aria-label': 'Local video', onChange(event) {
+        const file = event.target.files[0];
+        if (file) setLocal({ file, url: URL.createObjectURL(file) });
+      } });
+    }
     return React.createElement(React.Fragment, null,
       React.createElement(VideoPlayer, {
-        url: source, syncTarget,
+        url: local?.url ?? source, localFile: local?.file, syncTarget,
         sessionId: 'player-test', onReport(positionMs, playing) { window.playerReports.push({ positionMs, playing }); }, onNotify: setNotice,
         micMuted,
         onToggleMic() { window.playerActions.push('mic'); setMicMuted(value => !value); },
