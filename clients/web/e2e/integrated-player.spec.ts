@@ -51,9 +51,7 @@ test('skip buttons seek forward and backward during playback and while paused', 
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('audio selection changes decoded sound without syncing and preserves pause', async ({ page }) => {
-  await mediaSource(page);
-  await openPlayer(page);
+async function audioControls(page: Page) {
   const video = page.locator('.integrated-player video');
   // Track IDs alone missed this bug: measure the decoded 440/880 Hz tones.
   await video.evaluate(async video => {
@@ -76,13 +74,47 @@ test('audio selection changes decoded sound without syncing and preserves pause'
     await page.getByRole('button', { name: 'Audio tracks', exact: true }).click();
     await page.getByRole('dialog', { name: 'Audio tracks', exact: true }).getByRole('radio', { name, exact: true }).check();
   };
+  return { video, frequency, select };
+}
+
+test('adding a local subtitle keeps the selected audio audible', async ({ page }) => {
+  await mediaSource(page);
+  await openPlayer(page);
+  const { video, frequency, select } = await audioControls(page);
+  await select('English · eng');
+  await expect.poll(frequency).toBeGreaterThan(850);
+  await page.getByRole('button', { name: 'Subtitles', exact: true }).click();
+  await page.getByLabel('Local subtitle file', { exact: true }).setInputFiles({
+    name: 'local.vtt', mimeType: 'text/vtt',
+    buffer: Buffer.from('WEBVTT\n\n00:00:00.000 --> 00:00:25.000\nAdded subtitle\n'),
+  });
+  await expect.poll(() => video.evaluate(v => v.textTracks[0]?.activeCues?.length)).toBe(1);
+  const importedAt = await video.evaluate(v => v.currentTime);
+  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(importedAt + 1);
+  expect(await frequency()).toBeGreaterThan(850);
+  expect(await frequency()).toBeLessThan(910);
+  await page.getByRole('button', { name: 'Audio tracks', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'English · eng', exact: true })).toBeChecked();
+});
+
+test('audio selection changes decoded sound without syncing and preserves subtitles and pause', async ({ page }) => {
+  await mediaSource(page);
+  await openPlayer(page);
+  const { video, frequency, select } = await audioControls(page);
   await expect.poll(frequency).toBeGreaterThan(420);
   await expect.poll(frequency).toBeLessThan(460);
+  await page.getByRole('button', { name: 'Subtitles', exact: true }).click();
+  await page.getByRole('radio', { name: 'Persian · fas', exact: true }).check();
+  const cue = page.locator('.ASS-dialogue');
+  await expect(cue).toHaveText(['سلام دنیا']);
+  // Switch past the next keyframe, so demuxing can skip the cue's start.
+  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(2.3);
   const before = await video.evaluate(v => v.currentTime);
   await select('English · eng');
   await expect.poll(frequency).toBeGreaterThan(850);
   await expect.poll(frequency).toBeLessThan(910);
   expect(await video.evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(before - 0.1);
+  await expect(cue).toHaveText(['سلام دنیا']);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect.poll(() => video.evaluate(v => v.paused)).toBe(true);
   const pausedAt = await video.evaluate(v => v.currentTime);
@@ -91,9 +123,12 @@ test('audio selection changes decoded sound without syncing and preserves pause'
   await expect.poll(() => page.evaluate(() => (window as any).AVPlayer.Instances[0].getSelectedAudioStreamId())).toBe(1);
   await expect.poll(() => video.evaluate(v => v.paused && !v.seeking && v.readyState >= 2)).toBe(true);
   expect(await video.evaluate(v => v.currentTime)).toBeCloseTo(pausedAt, 0);
+  await expect(cue).toHaveText(['سلام دنیا']);
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect.poll(frequency).toBeGreaterThan(420);
   await expect.poll(frequency).toBeLessThan(460);
+  await expect.poll(() => video.evaluate(v => v.currentTime), { timeout: 10000 }).toBeGreaterThan(9.2);
+  await expect(cue).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).playerActions)).toEqual([]);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByTestId('player-notice')).toHaveCount(0);

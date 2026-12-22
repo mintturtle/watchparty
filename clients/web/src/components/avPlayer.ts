@@ -5,7 +5,13 @@ import { plainCueText } from './subtitles';
 export type PlayerMedia = Pick<HTMLVideoElement, 'currentTime' | 'duration' | 'paused' | 'ended' | 'seeking' | 'readyState' | 'error' | 'buffered' | 'seekable' | 'volume' | 'muted' | 'play' | 'pause'>;
 export interface SourceTrack { id: string; name: string }
 interface Stream { id: number; mediaType: string; metadata: Record<string, string>; codecparProxy: { codecId: number } }
+// The pinned libmedia ASS renderer keeps compiled dialogue for redraws on resize.
+interface ActiveDialogue { start: number; end: number; __dialogue: unknown }
 interface RuntimePlayer {
+  subtitleRender?: {
+    getDelay(): bigint;
+    render: { store: { actives: ActiveDialogue[] }; framing(dialogue: unknown): void };
+  };
   currentTime: bigint;
   load(url: string | File, options?: unknown): Promise<void>;
   play(options?: unknown): Promise<void>;
@@ -270,6 +276,10 @@ export class AvMedia implements PlayerMedia {
         // Same-codec AVPlayer switches only reconnect the demuxer, leaving old
         // MSE audio buffered. Flush at the local position so the chosen track is
         // audible immediately, including when returning to Automatic.
+        // The flush resets the subtitle renderer. A cue that started before
+        // the new keyframe may never be demuxed again.
+        const subtitles = audioId !== undefined ? player.subtitleRender : undefined;
+        const active = subtitles?.render.store.actives.slice();
         if (audioId !== undefined) await player.selectAudio(audioId);
         const previousFrames = this.softwarePlayback ? player.getStats().videoFrameRenderCount : 0n;
         await player.seek(BigInt(Math.round(value * 1000)));
@@ -297,6 +307,13 @@ export class AvMedia implements PlayerMedia {
         if (!this.closed && paused && video) {
           // The silent preview has decoded the target. Restore the local pause.
           if (!video.paused) await player.pause();
+        }
+        if (!this.closed && subtitles && active?.length && subtitles === player.subtitleRender
+            && !subtitles.render.store.actives.length) {
+          const time = this.currentTime - Number(subtitles.getDelay()) / 1000;
+          for (const cue of active) {
+            if (cue.start <= time && time < cue.end) subtitles.render.framing(cue.__dialogue);
+          }
         }
         this.pausedValue = paused || !!video?.ended;
       } finally {
