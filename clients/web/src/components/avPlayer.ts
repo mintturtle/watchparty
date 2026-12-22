@@ -119,7 +119,7 @@ export class AvMedia implements PlayerMedia {
     this.chain = this.ready;
   }
 
-  private get softwarePlayback() { return this.localHevc && this.player?.isMSE() === false; }
+  get softwarePlayback() { return this.localHevc && this.player?.isMSE() === false; }
 
   private codecResource(type: string, codecId?: number) {
     if (!this.localHevc) return null;
@@ -239,18 +239,25 @@ export class AvMedia implements PlayerMedia {
   }
   get currentTime() { return this.loaded ? this.video()?.currentTime ?? Number(this.player?.currentTime ?? 0n) / 1000 : 0; }
   set currentTime(value: number) {
-    void this.seek(value).catch((handledError) => {
+    void this.seekTo(value, undefined, this.softwarePlayback).catch((handledError) => {
       logHandledException("avPlayer.handler.6", handledError); return this.fail(t("Unable to seek this video. Retry the video.")); });
   }
   seek(seconds: number) { return this.seekTo(seconds); }
-  private seekTo(target: number | (() => number), audioId?: number): Promise<unknown> {
+  private seekTo(target: number | (() => number), audioId?: number, coalesce = false): Promise<unknown> {
+    const startAfter = coalesce ? performance.now() + 250 : 0;
     const revision = audioId === undefined ? ++this.seekRevision : this.seekRevision;
+    const superseded = () => audioId === undefined && revision !== this.seekRevision;
     this.preparedRange = emptyRanges;
     this.seekingValue = true; this.pendingSeeks++;
     return this.enqueue(async player => {
-      // Range inputs emit repeatedly during a drag. Only the newest queued
-      // target matters; replaying every intermediate position stalls seeking.
-      if (audioId === undefined && revision !== this.seekRevision) return;
+      // A software seek can occupy the decoder for seconds. Let a burst of
+      // slider inputs settle before decoding, keeping play/pause in queue order.
+      if (superseded()) return;
+      const delay = startAfter - performance.now();
+      if (delay > 0) {
+        await new Promise(resolve => window.setTimeout(resolve, delay));
+        if (this.closed || superseded()) return;
+      }
       if (audioId !== undefined && player.getSelectedAudioStreamId() === audioId) return;
       const value = typeof target === 'function' ? target() : target;
       const paused = this.pausedValue || !!this.video()?.paused;
@@ -267,7 +274,11 @@ export class AvMedia implements PlayerMedia {
         const previousFrames = this.softwarePlayback ? player.getStats().videoFrameRenderCount : 0n;
         await player.seek(BigInt(Math.round(value * 1000)));
         const video = this.video();
-        if (this.softwarePlayback) await this.waitForSoftwareFrame(player, value, previousFrames);
+        if (this.softwarePlayback) {
+          // A new target can arrive while the decoder is already seeking.
+          // Finish cleanup without waiting for a frame we no longer need.
+          await this.waitForSoftwareFrame(player, value, previousFrames, superseded);
+        }
         if (!this.closed && video) {
           // AVPlayer can land on the preceding keyframe (597s for a 600s
           // request in the stakeholder's file). Align within the MSE buffer,
@@ -311,8 +322,9 @@ export class AvMedia implements PlayerMedia {
     return this.video()?.readyState ?? 0;
   }
   get canSeek() { return !!this.seekable.length || (this.softwarePlayback && Number.isFinite(this.duration)); }
-  private waitForSoftwareFrame(player: RuntimePlayer, target: number, previousFrames: bigint) {
+  private waitForSoftwareFrame(player: RuntimePlayer, target: number, previousFrames: bigint, superseded?: () => boolean) {
     return this.waitForMedia(() => {
+      if (superseded?.()) return true;
       const stats = player.getStats();
       return stats.videoFrameRenderCount > previousFrames && Math.abs(Number(stats.videoCurrentTime) / 1000 - target) < 0.45;
     });
@@ -350,24 +362,45 @@ export class AvMedia implements PlayerMedia {
     const target = positionMs / 1000;
     // A freshly decoded beginning already has the requested frame. Seeking the
     // MSE demuxer back to zero here can flush its first packets during startup.
-    if (!(target === 0 && (this.currentTime < 0.5 || this.buffered.length > 0 && this.buffered.start(0) <= 0.25))) await this.seekTo(target);
+    const software = this.softwarePlayback;
+    if (software) {
+      // The canvas path below already seeks and verifies a fresh frame.
+      // Invalidate any previous readiness before starting that single pass.
+      this.preparedRange = emptyRanges;
+      this.seekRevision++;
+    } else if (!(target === 0 && (this.currentTime < 0.5 || this.buffered.length > 0 && this.buffered.start(0) <= 0.25))) {
+      await this.seekTo(target);
+    }
+    const revision = this.seekRevision;
+    const superseded = () => this.localHevc && revision !== this.seekRevision;
+    const checkCurrent = () => {
+      if (this.closed || superseded()) throw new DOMException('Preparation superseded', 'AbortError');
+    };
     await this.enqueue(async player => {
+      checkCurrent();
       this.previewing = true;
       player.setVolume(0);
       try {
         const previousFrames = this.localHevc ? player.getStats().videoFrameRenderCount : 0n;
         await player.play();
         const video = this.video();
+        // libmedia may choose the canvas renderer only on first play.
         if (this.softwarePlayback) {
+          checkCurrent();
           if (Math.abs(this.currentTime - target) >= 0.25) await player.seek(BigInt(Math.round(target * 1000)));
-          await this.waitForSoftwareFrame(player, target, previousFrames);
+          await this.waitForSoftwareFrame(player, target, previousFrames, superseded);
+          checkCurrent();
           await player.pause();
           // Verify libmedia has read the required audio and video packets before scheduling playback.
           const requiredEnd = Math.min(positionMs + 2000, this.duration * 1000);
           let horizon = 0;
           const deadline = performance.now() + 30000;
           while (!this.closed && performance.now() < deadline) {
+            // A timeout restores the old position via a new seek. Release
+            // the decoder queue instead of making that seek wait 30 seconds.
+            checkCurrent();
             horizon = Math.min(await player.getPacketHorizon(), this.duration * 1000);
+            checkCurrent();
             if (horizon >= requiredEnd) break;
             await new Promise(resolve => window.setTimeout(resolve, 50));
           }

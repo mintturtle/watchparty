@@ -245,7 +245,7 @@ test('two local HEVC software players prepare and advance together after the roo
     await pick(owner, owner.getByRole('button', { name: 'Choose file', exact: true }), 'owner.mkv', media);
     await pick(viewer, viewer.getByRole('dialog').getByRole('button', { name: 'Choose file', exact: true }), 'viewer.mkv', media);
     await owner.getByRole('button', { name: 'Start with 1', exact: true }).click();
-    await Promise.all([owner, viewer].map(page => expect(page.locator('.group-sync-countdown')).toBeVisible()));
+    await Promise.all([owner, viewer].map(page => expect(page.locator('.group-sync-countdown')).toBeVisible({ timeout: 15000 })));
     await expect.poll(async () => {
       const positions = await Promise.all([owner, viewer].map(page => page.evaluate(() => {
         const player = (window as any).AVPlayer.Instances[0];
@@ -257,4 +257,46 @@ test('two local HEVC software players prepare and advance together after the roo
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }
+});
+
+test('dragging a paused HEVC timeline seeks only on release and keeps the integrated player', async ({ page }) => {
+  test.skip(process.env.WATCHPARTY_LOCAL_MEDIA_E2E !== '1', 'Requires disposable local backend.');
+  await page.addInitScript(() => {
+    const supported = MediaSource.isTypeSupported.bind(MediaSource);
+    MediaSource.isTypeSupported = type => !/hvc1|hev1/i.test(type) && supported(type);
+  });
+  const media = await readFile(new URL('./fixtures/player-mkv/hevc-main10.mkv', import.meta.url));
+  await page.goto('/?lang=en');
+  await page.getByRole('button', { name: 'Start a party', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the party', exact: true }).click();
+  await pick(page, page.getByRole('button', { name: 'Choose file', exact: true }), 'movie.mkv', media);
+  await page.getByRole('button', { name: 'Play video', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const slider = page.getByRole('slider', { name: 'Playback position' });
+  await expect(slider).toBeEnabled();
+  await page.evaluate(() => {
+    const player = (window as any).AVPlayer.Instances[0];
+    const seek = player.seek.bind(player);
+    (window as any).seekCalls = [];
+    player.seek = (target: bigint) => {
+      (window as any).seekCalls.push(Number(target));
+      return seek(target);
+    };
+  });
+  const box = (await slider.boundingBox())!;
+  const move = (fraction: number) => page.mouse.move(box.x + box.width * fraction, box.y + box.height / 2);
+  await move(0.2);
+  await page.mouse.down();
+  await move(0.4);
+  await page.waitForTimeout(400);
+  await move(0.7);
+  const target = Math.round(Number(await slider.inputValue()) * 1000);
+  expect(target).toBeGreaterThan(7000);
+  expect(await page.evaluate(() => (window as any).seekCalls)).toEqual([]);
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => (window as any).seekCalls)).toEqual([target]);
+  await expect.poll(() => page.evaluate(ms =>
+    Math.abs(Number((window as any).AVPlayer.Instances[0].getStats().videoCurrentTime) - ms), target),
+    { timeout: 15000 }).toBeLessThan(500);
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 });

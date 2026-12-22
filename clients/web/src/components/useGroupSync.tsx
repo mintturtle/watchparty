@@ -79,7 +79,22 @@ export function useGroupSync(o:Options) {
  useEffect(()=>{
    const s=stateRef.current,player=bridge.current;if(!s||!player||!included||!activeSync(s))return;
    if(s.phase!=='PREPARING'&&s.phase!=='SCHEDULED')return;
-   if(prepared.current!==s.requestId){if(s.localFile&&!saved.current)saved.current=player.info();setEngaged(true);const initial=player.info();if(!initial.ready&&!initial.localFileOpened&&!initial.error)return;failed.current='';prepared.current=s.requestId;lastReady.current=null;setEngaged(true);if(player.prepare)void player.prepare(s.targetPositionMs).catch((handledError)=>{ logHandledException("useGroupSync.useGroupSync.3", handledError); void invoke('failed',{requestId:s.requestId,reason:'PREPARATION_FAILED'}).catch((handledError)=>{ logHandledException("useGroupSync.useGroupSync.4", handledError); });});else{void player.pause();player.seek(s.targetPositionMs);}}
+   if(prepared.current!==s.requestId){
+     if(s.localFile&&!saved.current)saved.current=player.info();
+     setEngaged(true);
+     const initial=player.info();
+     if(!initial.ready&&!initial.localFileOpened&&!initial.error)return;
+     failed.current='';
+     prepared.current=s.requestId;
+     lastReady.current=null;
+     if(player.prepare)void player.prepare(s.targetPositionMs).catch(error=>{
+       // Recovery or a newer attempt may have superseded the decoder wait.
+       if(prepared.current!==s.requestId||stateRef.current?.requestId!==s.requestId||!activeSync(stateRef.current))return;
+       logHandledException("useGroupSync.useGroupSync.3",error);
+       void invoke('failed',{requestId:s.requestId,reason:'PREPARATION_FAILED'}).catch(error=>logHandledException("useGroupSync.useGroupSync.4",error));
+     });
+     else{void player.pause();player.seek(s.targetPositionMs);}
+   }
    const info=player.info();
    // Source loading may resolve an earlier autoplay after preparation paused it.
    if(info.playing&&started.current!==s.requestId){void player.pause().catch(error=>logHandledException('useGroupSync.preparePause',error));return;}

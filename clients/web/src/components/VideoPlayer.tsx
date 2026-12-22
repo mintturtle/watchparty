@@ -137,6 +137,7 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
   const automaticAudioId = useRef<string | null>(null);
   const localTrackRef = useRef<HTMLTrackElement | null>(null);
   const pointerActive = useRef(false);
+  const scrubPointer = useRef<number | null>(null);
   const keyboardInteraction = useRef(false);
   const [subtitleId, setSubtitleId] = useState('off');
   const [localSubtitle, setLocalSubtitle] = useState<{ url: string; name: string } | null>(null);
@@ -225,6 +226,7 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
     let startupReady = false;
     const resume = retryPlayback.current;
     importGeneration.current++; setImporting(false); setSubtitleError('');
+    scrubPointer.current = null;
     setStatus('loading'); setReady(false); setError(''); setBlocked(false); setPosition(0); setDuration(NaN); setBuffered(0); setLive(false); setAudio([]); setSubtitles([]); setUnsupportedSubtitles(0); if (!handoff.current) setLocalSubtitle(null); automaticAudioId.current = null;
     // A local Retry rebuilds the source and returns track selection to its defaults.
     audioSelection.current = 'automatic'; setAudioId('automatic');
@@ -253,7 +255,7 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
       if (!active || failed) return;
       const current = media()!;
       if (current.readyState >= 2) startupReady = true;
-      if (!current.seeking) setPosition(current.currentTime);
+      if (!current.seeking && scrubPointer.current === null) setPosition(current.currentTime);
       if (!retryPlayback.current) lastPlayback.current = checkpoint(current) ?? lastPlayback.current;
       setDuration(current.duration); setPaused(current.paused); setVolume(current.volume); setMuted(current.muted);
       if (current.duration === Infinity) setLive(true);
@@ -528,7 +530,25 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
     </div>
     <div ref={controlsRef} className="player-controls" onPointerDown={() => { pointerActive.current = true; revealControls(); }} onPointerUp={() => { pointerActive.current = false; revealControls(); }} onPointerCancel={() => { pointerActive.current = false; revealControls(); }} onBlur={revealControls}>
       {blocked && <StatusCard title={t("Ready to play")}>{t("Select Play to start the video on this device.")}</StatusCard>}
-      {live ? <span className="player-live"><span aria-hidden="true">●</span> {t("Live")}</span> : <label className="player-progress"><span className="sr-only">{t("Playback position")}</span><input type="range" min={0} max={seekable ? duration : 1} step="0.1" value={seekable ? Math.min(position, duration) : 0} disabled={!seekable || syncLocked} onChange={event => seek(Number(event.target.value))} aria-valuetext={time(position)} style={{ '--range-progress': `${seekable ? position / duration * 100 : 0}%` } as CSSProperties} /></label>}
+      {live ? <span className="player-live"><span aria-hidden="true">●</span> {t("Live")}</span> : <label className="player-progress"><span className="sr-only">{t("Playback position")}</span><input type="range" min={0} max={seekable ? duration : 1} step="0.1" value={seekable ? Math.min(position, duration) : 0} disabled={!seekable || syncLocked} onPointerDown={event => {
+        if (!event.isPrimary || event.button !== 0 || !engineRef.current?.softwarePlayback) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        scrubPointer.current = event.pointerId;
+      }}
+      onChange={event => {
+        const target = event.currentTarget.valueAsNumber;
+        if (scrubPointer.current === null) seek(target);
+        else setPosition(target);
+      }}
+      onPointerUp={event => {
+        if (scrubPointer.current !== event.pointerId) return;
+        scrubPointer.current = null;
+        seek(event.currentTarget.valueAsNumber);
+      }}
+      onLostPointerCapture={event => {
+        if (scrubPointer.current === event.pointerId) scrubPointer.current = null;
+      }}
+      aria-valuetext={time(position)} style={{ '--range-progress': `${seekable ? position / duration * 100 : 0}%` } as CSSProperties} /></label>}
       <div className="player-controls__row">
         <span className="player-time">{time(position)} {!live && <span>/ {time(duration)}</span>}<span className="sr-only"> {t("Buffered to")}{time(buffered)}</span></span>
         <div className="transport" role="group" aria-label={t("Playback controls")}>
