@@ -52,6 +52,10 @@ Use React, TypeScript, and Vite in `clients/web/`.
 - Support light theme, dark theme, large text, RTL, and mobile-first responsive layouts.
 - Do not add a component library that visually conflicts with Material 3 or imitate an existing product too closely.
 
+### Browser asset cache versioning
+
+Give cacheable web runtime assets content-derived URLs. For a runtime that loads workers, codecs, or other files by relative name, hash the final prepared tree (relative paths and file contents, after patching) and use that hash in the directory URL. Generate the URL during the build so a normal refresh loads changed bytes even when the vendor package version stays the same. Keep HTML entry points revalidated. Verify that identical inputs produce the same URL and that changing a nested asset changes it.
+
 ## Design and documentation workflow
 
 For substantial product or design work:

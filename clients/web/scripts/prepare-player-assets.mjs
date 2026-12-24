@@ -1,16 +1,17 @@
-import { cp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile, mkdtempDisposable, rename } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { playerAssetHash } from './player-asset-hash.mjs';
 import { precedingTrackPosition } from './matroska-cue.mjs';
 import { resolve } from 'node:path';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const destination = resolve(root, 'public/vendor/avplayer/1.3.1-watchparty.1');
-await mkdir(destination, { recursive: true });
-// Remove obsolete generated versions without removing the active directory:
-// Vite may be serving its files while a separate production build runs.
-for (const entry of await readdir(resolve(root, 'public/vendor/avplayer'))) {
-  if (entry !== '1.3.1-watchparty.1') await rm(resolve(root, 'public/vendor/avplayer', entry), { recursive: true, force: true });
-}
+const scratch = resolve(root, '.local');
+const publicAssets = resolve(root, 'public/vendor/avplayer');
+await mkdir(scratch, { recursive: true });
+await mkdir(publicAssets, { recursive: true });
+await using staging = await mkdtempDisposable(resolve(scratch, 'prepare-avplayer-'));
+const destination = resolve(staging.path, 'assets');
+await mkdir(destination);
 const source = resolve(root, 'node_modules/@libmedia/avplayer/dist/umd');
 for (const entry of await readdir(source)) {
   if (/^(?:avplayer|\d+\.avplayer)\.js$/.test(entry)) await cp(resolve(source, entry), resolve(destination, entry));
@@ -121,3 +122,12 @@ await cp(resolve(root, 'node_modules/ass-compiler/LICENSE'), resolve(destination
 
 await cp(resolve(root, 'vendor-codecs/libmedia-1.3.1'), resolve(destination, 'codecs'), { recursive: true });
 await cp(resolve(root, 'vendor-patches/avplayer-local-buffer.patch'), resolve(destination, 'avplayer-local-buffer.patch'));
+
+const hash = await playerAssetHash(destination);
+// Publish only complete trees. Concurrent preparations of identical bytes converge.
+try {
+  await rename(destination, resolve(publicAssets, hash));
+} catch (error) {
+  if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error;
+}
+process.stdout.write(hash);

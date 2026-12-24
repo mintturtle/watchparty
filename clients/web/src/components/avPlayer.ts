@@ -50,7 +50,7 @@ interface Callbacks {
   pauseRequested?(): void;
 }
 
-const assetBase = `${import.meta.env.BASE_URL}vendor/avplayer/1.3.1-watchparty.1/`;
+const assetBase = `${import.meta.env.BASE_URL}vendor/avplayer/${import.meta.env.VITE_PLAYER_ASSET_HASH}/`;
 const hevcCodecId = 173;
 const aacCodecId = 86018;
 let runtime: Promise<Runtime> | undefined;
