@@ -56,6 +56,7 @@ replaceOnce('getStats(){return this.GlobalData.stats}', `getPacketHorizon() {
 // File inputs normally retain only ten packets. Apply the existing duration-
 // based preloader to local software playback as well, allowing a 2s reserve.
 replaceOnce('let i=10;if(w.Yj(this.source)||this.source instanceof de.A)', 'let i=10;if(w.Yj(this.source)||this.source instanceof de.A||(!this.useMSE&&this.source instanceof File))');
+replaceOnce('controlPort:this.controller.getMuxerControlPort(),isLive:', 'controlPort:this.controller.getMuxerControlPort(),remoteVod:typeof this.source==="string"&&!this.isLive_,isLive:');
 await writeFile(filename, bundle);
 
 // A queued audio/video mux tick can run after the browser detaches the track.
@@ -64,8 +65,40 @@ const mseFilename = resolve(destination, '26.avplayer.js');
 const mseChunk = await readFile(mseFilename, 'utf8');
 const muxTick = 'createLoop(t,e){t.loop=new z.A((()=>{';
 if (mseChunk.split(muxTick).length !== 2) throw new Error('AVPlayer MSE loop patch no longer matches the pinned build');
-await writeFile(mseFilename, mseChunk.replace(muxTick, muxTick +
-  'if(Array.prototype.indexOf.call(e.mediaSource.sourceBuffers,t.track.getSourceBuffer())<0)return!1;'));
+let mseBundle = mseChunk.replace(muxTick, muxTick +
+  'if(Array.prototype.indexOf.call(e.mediaSource.sourceBuffers,t.track.getSourceBuffer())<0)return!1;');
+// Compiled equivalents of vendor-patches/avplayer-vod-buffer.patch.
+function replaceMse(search, replacement) {
+  if (mseBundle.split(search).length !== 2) throw new Error('AVPlayer VOD buffer patch no longer matches the pinned build');
+  mseBundle = mseBundle.replace(search, replacement);
+}
+// Appending or removing data after early EOF reopens the existing MediaSource.
+replaceMse('return async()=>{var i,d;await this.syncToKeyframe(t);', 'let opened=false;return async()=>{var i,d;if(opened)return;opened=true;await this.syncToKeyframe(t);');
+replaceMse('cacheDuration:BigInt(Math.floor(500))', 'cacheDuration:BigInt(t.remoteVod ? 3000 : 500)');
+replaceMse('createLoop(t,e){t.loop=', 'createLoop(t,e){const buckets=new Map();let bytesAhead=0;t.loop=');
+replaceMse('if(i>e.maxBuffer', `let prefetch=false;
+if (e.remoteVod) {
+  for (const [end, bytes] of buckets) {
+    if (end > e.currentTime) continue;
+    bytesAhead -= bytes;
+    buckets.delete(end);
+  }
+  const budget = (t.type === 'audio' ? 8 : 48) * 1024 * 1024;
+  prefetch = i < 300 && bytesAhead < budget && !t.track.getSourceBuffer().updating && !t.track.isPaused();
+}
+if(!prefetch&&i>e.maxBuffer`);
+replaceMse('<=0||i<e.minBuffer', '<=0||prefetch||i<e.minBuffer');
+replaceMse('t.track.addBuffer(t.bufferQueue.flush());const i=t.oformatContext', `(() => {
+  const chunk = t.bufferQueue.flush();
+  if (e.remoteVod && chunk?.byteLength) {
+    const end = 5 * (1 + Math.ceil(t.track.getBufferedEnd() / 5));
+    buckets.set(end, (buckets.get(end) || 0) + chunk.byteLength);
+    bytesAhead += chunk.byteLength;
+  }
+  t.track.addBuffer(chunk);
+})();const i=t.oformatContext`);
+await writeFile(mseFilename, mseBundle);
+await cp(resolve(root, 'vendor-patches/avplayer-vod-buffer.patch'), resolve(destination, 'avplayer-vod-buffer.patch'));
 await cp(resolve(root, 'vendor-patches/avplayer-mse-detach.patch'), resolve(destination, 'avplayer-mse-detach.patch'));
 await cp(resolve(root, 'node_modules/@libmedia/cheap/dist/cheap-polyfill.js'), resolve(destination, 'cheap-polyfill.js'));
 await cp(resolve(root, 'vendor-notices/avplayer.txt'), resolve(destination, 'NOTICE.txt'));

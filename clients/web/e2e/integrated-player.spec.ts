@@ -556,3 +556,31 @@ test('software HEVC recovers from a keyframe beyond a paused seek target', async
   expect(await time()).toBeLessThan(5450);
   await expect(page.getByTestId('player-notice')).toHaveCount(0);
 });
+
+test('remote VOD keeps a still over an uncached seek and reuses a buffered target', async ({ page, baseURL }) => {
+  const path = '/e2e/fixtures/player-mkv/sync-long.mp4';
+  await page.goto('/e2e/player.html?url=' + encodeURIComponent(new URL(path, baseURL).href));
+  const video = page.locator('.integrated-player video');
+  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const runtime = (window as any).AVPlayer.Instances[0];
+    const original = runtime.seek.bind(runtime);
+    (window as any).demuxSeeks = 0;
+    runtime.seek = async (target: bigint) => {
+      (window as any).demuxSeeks++;
+      await new Promise(resolve => setTimeout(resolve, 600));
+      return original(target);
+    };
+  });
+  await seek(page, 105);
+  await expect(page.locator('.player-seek-still')).toBeVisible();
+  await expect(page.locator('.player-seek-still')).toHaveCount(0);
+  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(105);
+  await expect.poll(() => video.evaluate(v => v.buffered.end(v.buffered.length - 1))).toBeGreaterThan(111);
+  const calls = await page.evaluate(() => (window as any).demuxSeeks);
+  expect(calls).toBe(1);
+  await seek(page, 108);
+  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeCloseTo(108, 0);
+  expect(await page.evaluate(() => (window as any).demuxSeeks)).toBe(calls);
+  await expect(page.getByRole('slider', { name: 'Playback position' })).toHaveCSS('background-image', /linear-gradient.*linear-gradient/);
+});

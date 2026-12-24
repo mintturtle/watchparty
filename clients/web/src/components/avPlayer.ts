@@ -183,7 +183,7 @@ export class AvMedia implements PlayerMedia {
     if (this.closed) return;
     const player = this.player = new Constructor({
       container: this.container, enableWorker: false, checkUseMSE: () => true,
-      preLoadTime: this.localFile ? 4 : 30, getWasm: (type: string, codecId?: number) => this.codecResource(type, codecId),
+      preLoadTime: this.localFile ? 4 : 3, getWasm: (type: string, codecId?: number) => this.codecResource(type, codecId),
     });
     const listen = (name: string, action: () => void) => player.on(name, () => { if (!this.closed) action(); });
     listen('played', () => {
@@ -196,7 +196,7 @@ export class AvMedia implements PlayerMedia {
           this.callbacks.subtitleError?.(t("Unable to display that subtitle file. Choose another file."));
         });
       }
-      if (this.previewing) return;
+      if (this.previewing || this.pendingSeeks) return;
       this.pausedValue = false; this.endedValue = false; this.seekingValue = false;
       this.callbacks.state(this.softwarePlayback && this.readyState < 2 ? 'buffering' : 'playing'); this.callbacks.update();
     });
@@ -248,13 +248,13 @@ export class AvMedia implements PlayerMedia {
     this.callbacks.error(message);
   }
   private video(): HTMLVideoElement | null { return this.container.querySelector('video'); }
-  private waitForMedia(predicate: () => boolean): Promise<void> {
+  private waitForMedia(predicate: () => boolean, timeoutMs = 30_000): Promise<void> {
     return new Promise((resolve, reject) => {
       const finish = (reason?: Error) => { window.clearInterval(poll); window.clearTimeout(timeout); this.lifetime.signal.removeEventListener('abort', aborted); reason ? reject(reason) : resolve(); };
       const aborted = () => finish(new DOMException('Video closed', 'AbortError'));
       const check = () => { if (this.closed) aborted(); else if (predicate()) finish(); };
       const poll = window.setInterval(check, 50);
-      const timeout = window.setTimeout(() => finish(new Error(t("The video source took too long to seek."))), 30_000);
+      const timeout = window.setTimeout(() => finish(new Error(t("The video source took too long to seek."))), timeoutMs);
       this.lifetime.signal.addEventListener('abort', aborted, { once: true });
       check();
     });
@@ -283,12 +283,39 @@ export class AvMedia implements PlayerMedia {
       if (audioId !== undefined && player.getSelectedAudioStreamId() === audioId) return;
       const value = typeof target === 'function' ? target() : target;
       const paused = this.pausedValue || !!this.video()?.paused;
+      const native = this.video();
+      // Keep AVPlayer's packet pump running, but present a still while it
+      // flushes old packets and aligns audio and video at the new position.
+      const frame = native ?? this.container.querySelector('canvas');
+      const still = document.createElement('canvas');
+      still.className = 'player-seek-still';
+      still.setAttribute('aria-hidden', 'true');
+      if (frame && (!native || native.readyState >= 2)) {
+        still.width = native ? native.videoWidth : (frame as HTMLCanvasElement).width;
+        still.height = native ? native.videoHeight : (frame as HTMLCanvasElement).height;
+        if (still.width && still.height) still.getContext('2d')?.drawImage(frame, 0, 0);
+      }
+      this.container.append(still);
       this.callbacks.state('buffering');
       this.previewing = paused; player.setVolume(0);
+      let resumedForSeek = false;
       try {
+        if (!this.localFile && !this.manifest && native && audioId === undefined && !player.subtitleRender
+            && Array.from({ length: native.buffered.length }, (_, i) => i).some(i =>
+              native.buffered.start(i) <= value && native.buffered.end(i) >= Math.min(value + 3, this.durationValue))) {
+          try {
+            native.currentTime = value;
+            await this.waitForMedia(() => !native.seeking && native.readyState >= 2, 750);
+            if (Math.abs(native.currentTime - value) < 0.5) return;
+          } catch (reason) {
+            if (this.closed) throw reason;
+            // A buffer can be evicted between checking the range and seeking.
+            // Fall through to the demuxer to fetch the target again.
+          }
+        }
         // Resume the MSE packet pump before seeking: for an uncached target,
         // afterSeek can otherwise wait for packets from the paused pipeline.
-        if (paused) { await player.play(); await this.video()?.play(); }
+        if (paused) { await player.play(); resumedForSeek = true; await this.video()?.play(); }
         // Same-codec AVPlayer switches only reconnect the demuxer, leaving old
         // MSE audio buffered. Flush at the local position so the chosen track is
         // audible immediately, including when returning to Automatic.
@@ -319,12 +346,22 @@ export class AvMedia implements PlayerMedia {
           // beginning. Retry from an earlier position so the target is decoded.
           if (range() === undefined) await player.seek(BigInt(Math.round(Math.max(0, value - 15) * 1000)));
           await this.waitForMedia(() => range() !== undefined);
-          video.currentTime = Math.max(value, video.buffered.start(range()!));
-          await this.waitForMedia(() => !video.seeking && video.readyState >= 2);
-        }
-        if (!this.closed && paused && video) {
-          // The silent preview has decoded the target. Restore the local pause.
-          if (!video.paused) await player.pause();
+          const aligned = Math.max(value, video.buffered.start(range()!));
+          if (!this.localFile && !player.isLive() && audioId === undefined) {
+            // Hold the presentation clock while MSE continues filling. This
+            // also prevents the first resumed frame from running past target.
+            video.pause();
+            video.currentTime = aligned;
+            const requiredEnd = Math.min(aligned + 3, this.durationValue - 0.1);
+            await this.waitForMedia(() => {
+              const index = range();
+              return superseded() || (index !== undefined && video.buffered.end(index) >= requiredEnd && !video.seeking && video.readyState >= 2);
+            });
+            if (!paused && !this.closed) await video.play();
+          } else {
+            video.currentTime = aligned;
+            await this.waitForMedia(() => !video.seeking && video.readyState >= 2);
+          }
         }
         if (!this.closed && subtitles && active?.length && subtitles === player.subtitleRender
             && !subtitles.render.store.actives.length) {
@@ -335,7 +372,11 @@ export class AvMedia implements PlayerMedia {
         }
         this.pausedValue = paused || !!video?.ended;
       } finally {
-        if (!this.closed && paused && (this.softwarePlayback || (this.video() && !this.video()!.paused))) await player.pause();
+        try {
+          if (!this.closed && resumedForSeek) await player.pause();
+        } finally {
+          still.remove();
+        }
         this.previewing = false;
         if (!this.closed) player.setVolume(this.mutedValue || this.pendingSeeks > 1 ? 0 : this.volumeValue);
       }

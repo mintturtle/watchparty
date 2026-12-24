@@ -21,3 +21,6 @@ avplayer-local-buffer.patch describes watchparty’s local-file packet-buffer ch
 
 watchparty stops the MSE mux timer when its track's SourceBuffer is detached.
 The corresponding source change accompanies these assets as avplayer-mse-detach.patch.
+
+The avplayer-vod-buffer.patch source change separates remote VOD startup and
+seek preparation from byte-budgeted read-ahead during playback.

@@ -112,7 +112,7 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
   const [slowLoading, setSlowLoading] = useState(false);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(NaN);
-  const [buffered, setBuffered] = useState(0);
+  const [buffered, setBuffered] = useState<[number, number][]>([]);
   const [live, setLive] = useState(false);
   const [ready, setReady] = useState(false);
   const [paused, setPaused] = useState(true);
@@ -239,7 +239,7 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
     if (!integrated) savedTracks.current = null;
     importGeneration.current++; setImporting(false); setSubtitleError('');
     scrubPointer.current = null;
-    setStatus('loading'); setReady(false); setError(''); setBlocked(false); setPosition(0); setDuration(NaN); setBuffered(0); setLive(false); setAudio([]); setSubtitles([]); setUnsupportedSubtitles(0); if (!handoff.current && !retryTracks?.local) setLocalSubtitle(null); automaticAudioId.current = null;
+    setStatus('loading'); setReady(false); setError(''); setBlocked(false); setPosition(0); setDuration(NaN); setBuffered([]); setLive(false); setAudio([]); setSubtitles([]); setUnsupportedSubtitles(0); if (!handoff.current && !retryTracks?.local) setLocalSubtitle(null); automaticAudioId.current = null;
     audioSelection.current = 'automatic'; setAudioId('automatic');
     if (!handoff.current || selections.current.subtitleId !== 'local') { subtitleSelection.current = 'off'; setSubtitleId('off'); }
     const fallback = () => {
@@ -247,8 +247,8 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
       const current = media()!;
       const selection = selections.current;
       handoff.current = {
-        position: retryPlayback.current?.position ?? (Number.isFinite(current.currentTime) ? current.currentTime : 0),
-        playing: retryPlayback.current?.playing ?? (selection.ready ? !selection.paused && !current.ended : !selection.blocked),
+        position: retryPlayback.current?.position ?? requestedSeek.current?.position ?? (Number.isFinite(current.currentTime) ? current.currentTime : 0),
+        playing: retryPlayback.current?.playing ?? requestedSeek.current?.playing ?? (selection.ready ? !selection.paused && !current.ended : !selection.blocked),
         volume: current.volume, muted: current.muted,
         audio: selection.audio.find(track => track.id === selection.audioId)?.name,
         subtitle: selection.subtitles.find(track => track.id === selection.subtitleId)?.name,
@@ -273,7 +273,8 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
       if (!retryPlayback.current) lastPlayback.current = checkpoint(current) ?? lastPlayback.current;
       setDuration(current.duration); setPaused(current.paused); setVolume(current.volume); setMuted(current.muted);
       if (current.duration === Infinity) setLive(true);
-      setBuffered(current.buffered.length ? current.buffered.end(current.buffered.length - 1) : 0);
+      const ranges = current.buffered;
+      setBuffered(Array.from({ length: ranges.length }, (_, i) => [ranges.start(i), ranges.end(i)]));
     };
     const autoplay = () => {
       if (resume ? !resume.playing : localFile || handoff.current && !handoff.current.playing) return;
@@ -492,7 +493,7 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
     if (!video || !ready || !Number.isFinite(video.duration) || live) return;
     try {
       const target = Math.max(0, Math.min(value, video.duration));
-      if (engineRef.current?.softwarePlayback) requestedSeek.current = { position: target, playing: !video.paused };
+      if (engineRef.current) requestedSeek.current = { position: target, playing: !video.paused };
       video.currentTime = target;
       setPosition(target);
     }
@@ -578,6 +579,8 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
     setTrackDialog(null);
   };
   const seekable = ready && Number.isFinite(duration) && duration > 0 && !live;
+  const bufferStops = buffered.map(([start, end]) =>
+    `transparent ${100 * start / duration}%, var(--player-buffer-color) ${100 * start / duration}% ${100 * end / duration}%, transparent ${100 * end / duration}%`);
   return <div ref={containerRef} className={`cinema-player media-player ${fallbackFullscreen ? 'is-fullscreen' : ''} ${expanded && !controlsVisible ? 'controls-hidden' : ''}`} aria-label={t("Video player")} tabIndex={0} onPointerDown={() => { keyboardInteraction.current = false; revealControls(); }} onPointerUp={() => { pointerActive.current = false; revealControls(); }} onPointerMove={revealControls} onKeyDown={revealControls} onFocus={revealControls}>
     <div className="cinema-player__visual" onClick={() => { if (expanded) setControlsVisible(value => !value); }}>
       <div ref={engineSurfaceRef} className="integrated-player" hidden={!integrated} />
@@ -609,9 +612,9 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
       onLostPointerCapture={event => {
         if (scrubPointer.current === event.pointerId) scrubPointer.current = null;
       }}
-      aria-valuetext={time(position)} style={{ '--range-progress': `${seekable ? position / duration * 100 : 0}%` } as CSSProperties} /></label>}
+      aria-valuetext={time(position)} style={{ '--range-progress': `${seekable ? position / duration * 100 : 0}%`, '--buffer-track': seekable && bufferStops.length ? `linear-gradient(to right, ${bufferStops.join(', ')})` : 'none' } as CSSProperties} /></label>}
       <div className="player-controls__row">
-        <span className="player-time">{time(position)} {!live && <span>/ {time(duration)}</span>}<span className="sr-only"> {t("Buffered to")}{time(buffered)}</span></span>
+        <span className="player-time">{time(position)} {!live && <span>/ {time(duration)}</span>}{buffered.length > 0 && <span className="sr-only"> {t("Buffered ranges")} {buffered.map(([start, end]) => `${time(start)}–${time(end)}`).join(', ')}</span>}</span>
         <div className="transport" role="group" aria-label={t("Playback controls")}>
           {!live && <IconButton icon={Rewind} label={t("Rewind 15 seconds")} disabled={!seekable || syncLocked} onClick={() => seek(position - 15)} />}
           <IconButton icon={paused ? Play : Pause} label={paused ? t("Play") : t("Pause")} variant="filled" disabled={!!error || syncLocked} onClick={() => paused ? void play() : media()?.pause()} />

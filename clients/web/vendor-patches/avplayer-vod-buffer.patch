@@ -1,0 +1,92 @@
+--- a/packages/avplayer/src/AVPlayer.ts
++++ b/packages/avplayer/src/AVPlayer.ts
+@@ -2111,6 +2111,7 @@
+           taskId: this.taskId,
+           stats: addressof(this.GlobalData.stats),
+           controlPort: this.controller.getMuxerControlPort(),
++          remoteVod: is.string(this.source) && !this.isLive_,
+           isLive: this.isLive_,
+           avpacketList: addressof(this.GlobalData.avpacketList),
+           avpacketListMutex: addressof(this.GlobalData.avpacketListMutex),
+--- a/packages/avplayer/src/mse/MSEPipeline.ts
++++ b/packages/avplayer/src/mse/MSEPipeline.ts
+@@ -128,6 +128,7 @@
+ import getMediaSource from '../function/getMediaSource'
+ 
+ export interface MSETaskOptions extends TaskOptions {
++  remoteVod: boolean
+   isLive: boolean
+   avpacketList: pointer<List<pointer<AVPacketRef>>>
+   avpacketListMutex: pointer<Mutex>
+@@ -309,6 +310,10 @@
+   private getSourceOpenHandler(task: SelfTask, startTimestamp: int64 = 0n) {
++    let opened = false
+     return async () => {
++      // Reopening after early EOF reuses the existing SourceBuffers.
++      if (opened) return
++      opened = true
+ 
+       await this.syncToKeyframe(task)
+ 
+       let audioStartTimestamp = startTimestamp
+@@ -802,11 +807,26 @@
+   }
+ 
+   private createLoop(resource: MSEResource, task: SelfTask) {
++    // Bound opportunistic reads by both media time and appended bytes.
++    // Group bytes into five-second ranges so bookkeeping stays small.
++    const buckets = new Map<number, number>()
++    let bytesAhead = 0
+     resource.loop = new LoopTask(() => {
+ 
+       const canPlayBufferTime = resource.track.getBufferedDuration(task.currentTime + (getTimestamp() - task.currentTimeNTP) / 1000)
+ 
+-      if (canPlayBufferTime > task.maxBuffer * (task.playRate > 100n ? (Number(task.playRate) / 100) : 1)) {
++      let prefetch = false
++      if (task.remoteVod) {
++        for (const [end, bytes] of buckets) {
++          if (end > task.currentTime) continue
++          bytesAhead -= bytes
++          buckets.delete(end)
++        }
++        const budget = (resource.type === 'audio' ? 8 : 48) * 1024 * 1024
++        prefetch = canPlayBufferTime < 300 && bytesAhead < budget
++          && !resource.track.getSourceBuffer().updating && !resource.track.isPaused()
++      }
++      if (!prefetch && canPlayBufferTime > task.maxBuffer * (task.playRate > 100n ? (Number(task.playRate) / 100) : 1)) {
+         resource.loop.emptyTask()
+         this.checkWaiting(task)
+         return
+@@ -865,7 +885,7 @@
+ 
+       const diff = dts * 100n / task.playRate + resource.startTimestamp - static_cast<int64>(getTimestamp())
+ 
+-      if (diff <= 0 || canPlayBufferTime < task.minBuffer * (task.playRate > 100n ? (Number(task.playRate) / 100) : 1)) {
++      if (prefetch || diff <= 0 || canPlayBufferTime < task.minBuffer * (task.playRate > 100n ? (Number(task.playRate) / 100) : 1)) {
+ 
+         if (resource.track.isPaused()) {
+           resource.track.enqueue()
+@@ -875,7 +895,13 @@
+ 
+         this.writeAVPacket(avpacket, resource, true)
+ 
+-        resource.track.addBuffer(resource.bufferQueue.flush())
++        const chunk = resource.bufferQueue.flush()
++        if (task.remoteVod && chunk?.byteLength) {
++          const end = 5 * (1 + Math.ceil(resource.track.getBufferedEnd() / 5))
++          buckets.set(end, (buckets.get(end) || 0) + chunk.byteLength)
++          bytesAhead += chunk.byteLength
++        }
++        resource.track.addBuffer(chunk)
+ 
+         const codecType = resource.oformatContext.streams[0].codecpar.codecType
+         if (codecType === AVMediaType.AVMEDIA_TYPE_VIDEO) {
+@@ -1838,7 +1864,7 @@
+       controlIPCPort,
+       currentTime: 0,
+       currentTimeNTP: 0,
+-      cacheDuration: static_cast<int64>(0.5 * 1000),
++      cacheDuration: static_cast<int64>(options.remoteVod ? 3000 : 500),
+       avpacketPool: new AVPacketPoolImpl(accessof(options.avpacketList), options.avpacketListMutex),
+       maxBuffer: options.isLive ? 1 : 4,
+       minBuffer: options.isLive ? 0.5 : 2,

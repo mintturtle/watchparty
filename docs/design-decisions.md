@@ -728,3 +728,7 @@ On phone-sized layouts, avatar and theme choices snap to the horizontal center. 
 ### Sync help
 
 An info button beside Sync in the room’s playback bar opens a dismissible popover. Viewers learn that only their playback changes. Owners learn when an invitation pauses playback and who joins the shared start. Opening help leaves playback and invitations unchanged.
+
+### Web buffering for remote on-demand video
+
+The integrated web player prepares about three seconds of playable audio and video at startup and after an ordinary seek, or the remaining media near the end. During a seek it holds the picture until the requested position is ready and preserves the viewer’s play or pause choice. During playback it reads ahead toward five minutes within a per-track byte budget. The timeline displays the ranges the active player reports, including gaps and evictions. Browser-managed playback uses the buffering policy available on that device.

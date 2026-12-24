@@ -1659,6 +1659,24 @@ input[type="range"] {
   cursor: pointer;
 }
 
+/* Keep disjoint buffered intervals visible beneath the played portion. */
+.player-progress input[type="range"] {
+  --player-buffer-color: color-mix(in srgb, var(--app-color-on-media) 62%, var(--app-color-media-outline));
+  background: linear-gradient(to right, var(--md-sys-color-primary) var(--range-progress), transparent var(--range-progress)) top / 100% 2px no-repeat,
+    var(--buffer-track, none), var(--app-color-media-outline);
+}
+
+.player-seek-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  z-index: 1;
+  background: var(--app-color-media-surface);
+  pointer-events: none;
+}
+
 input[type="range"]::-webkit-slider-thumb {
   width: 20px;
   height: 20px;

@@ -43,7 +43,7 @@ test('fresh integrated playback prepares zero without flushing packets and toler
   class Player{
    currentTime=128n;
    constructor(options:{container:HTMLElement}){const video=document.createElement('video');options.container.append(video);Object.defineProperties(video,{currentTime:{value:.128,writable:true},readyState:{value:4},buffered:{value:{length:1,start:()=>.128,end:()=>3}},seeking:{value:false}});}
-   async load(){} on(){} isLive(){return false;}getDuration(){return 120000n;}getStreams(){return [];}getSelectedAudioStreamId(){return -1;}getSelectedSubtitleStreamId(){return -1;}setVolume(){}async play(){}async pause(){}async destroy(){}async seek(value:bigint){seeks.push(Number(value));}
+   async load(){} on(){} isMSE(){return true;} isLive(){return false;}getDuration(){return 120000n;}getStreams(){return [];}getSelectedAudioStreamId(){return -1;}getSelectedSubtitleStreamId(){return -1;}setVolume(){}async play(){}async pause(){}async destroy(){}async seek(value:bigint){seeks.push(Number(value));}
   }
   (window as any).AVPlayer=Player;
   const media=new AvMedia(host,'https://example.test/movie.mp4',{tracks(){},state(){},update(){},error(message){throw Error(message);}});

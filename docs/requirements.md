@@ -108,3 +108,5 @@ Confirmed chat connection recovery (2026-11-13):
 2. Bound each send/manual retry to 30 seconds, then show an individual error with Retry/Discard. Retain the original message ID/text across retries, deduplicate confirmed acceptance, and preserve newer composer drafts. Unsent messages stay in memory for the room screen lifetime only.
 
 In browser profile settings, guests can upload a photo, crop it locally and save a compact WebP as their avatar. They can switch back to a character using the same picker.
+
+For remote on-demand web playback, target three playable seconds at startup and after a seek, with up to five minutes of background read-ahead where the player supports it. Show buffered intervals on the timeline and hold the picture during seek preparation. Returning to a retained interval should reuse available media.
