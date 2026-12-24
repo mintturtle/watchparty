@@ -1,0 +1,5 @@
+<button id="go">Play</button><div id="host"></div><script type="module">
+import {AvMedia} from '/src/components/avPlayer.ts';
+let out={browser:navigator.userAgent};let log=()=>fetch('/__result',{method:'POST',body:JSON.stringify(out)});let wait=ms=>new Promise(r=>setTimeout(r,ms));
+go.onclick=async()=>{try{let a=new AvMedia(host,new URL('probe.mkv',location.href).href,{tracks(){},state(){},update(){},error(e){out.error=String(e);log()}});await a.ready;out.duration=a.duration;await a.play();await wait(3000);out.before=a.currentTime;a.currentTime=16;await wait(6000);out.after=a.currentTime;out.seeking=a.seeking;out.mse=AVPlayer.Instances[0].isMSE();}catch(e){out.exception=String(e)}await log()};go.click()
+</script>

@@ -1,0 +1,18 @@
+.choices,.study,.study dialog{color:var(--md-sys-color-on-surface);background:var(--md-sys-color-surface)}
+.choices,.study button,.study dialog p{display:flex;align-items:center;gap:6px}
+.choices{justify-content:center;padding:8px;flex-wrap:wrap}
+.choices :is(button,select),.study button,.times,.study b{background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container);padding:10px;border:none;border-radius:24px;cursor:pointer;font:inherit}
+.choices [aria-pressed=true],.study .action,.study b{background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary)}
+.study{position:relative;line-height:1.45;border-radius:24px}
+.study .action{padding-inline:16px;opacity:1;cursor:default}
+.study article,.study dialog{padding:20px;border-radius:24px;background:var(--md-sys-color-surface-container-high);text-align:start}
+.study .view1{position:absolute;bottom:calc(100% + 6px);right:0;width:min(100%,340px);box-shadow:0 6px 26px #0003;z-index:10}
+.study .view2,.times{margin:8px 0}
+.study [aria-label="Close help"]{float:inline-end;margin-inline-start:8px}
+.study dialog{width:min(420px,92vw);margin:auto;border:none}
+.study dialog::backdrop{background:#12141988}
+.study dialog p{gap:14px;margin:20px 0}
+.study b{padding:5px 12px}
+.study p{margin:8px 0 0}
+.choices{font-size:14px}
+.choices{position:sticky;top:0;z-index:100}
