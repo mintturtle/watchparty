@@ -595,7 +595,7 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
     <div ref={controlsRef} className="player-controls" onPointerDown={() => { pointerActive.current = true; revealControls(); }} onPointerUp={() => { pointerActive.current = false; revealControls(); }} onPointerCancel={() => { pointerActive.current = false; revealControls(); }} onBlur={revealControls}>
       {blocked && <StatusCard title={t("Ready to play")}>{t("Select Play to start the video on this device.")}</StatusCard>}
       {live ? <span className="player-live"><span aria-hidden="true">●</span> {t("Live")}</span> : <label className="player-progress"><span className="sr-only">{t("Playback position")}</span><input type="range" min={0} max={seekable ? duration : 1} step="0.1" value={seekable ? Math.min(position, duration) : 0} disabled={!seekable || syncLocked} onPointerDown={event => {
-        if (!event.isPrimary || event.button !== 0 || !engineRef.current?.softwarePlayback) return;
+        if (!event.isPrimary || event.button !== 0 || !engineRef.current) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         scrubPointer.current = event.pointerId;
       }}

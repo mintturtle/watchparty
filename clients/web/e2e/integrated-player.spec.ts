@@ -584,3 +584,28 @@ test('remote VOD keeps a still over an uncached seek and reuses a buffered targe
   expect(await page.evaluate(() => (window as any).demuxSeeks)).toBe(calls);
   await expect(page.getByRole('slider', { name: 'Playback position' })).toHaveCSS('background-image', /linear-gradient.*linear-gradient/);
 });
+
+test('latest seek starts while an older target still has no buffered range', async ({ page }) => {
+  await mediaSource(page);
+  await openPlayer(page);
+  const video = page.locator('.integrated-player video');
+  await video.evaluate(video => {
+    const player = (window as any).AVPlayer.Instances[0];
+    const original = player.seek.bind(player);
+    player.seek = async (target: bigint) => {
+      if (target === 10000n) {
+        // The demuxer returned, but the old target has no playable packets.
+        Object.defineProperty(video, 'buffered', { configurable: true, get: () => ({ length: 0 }) });
+        return;
+      }
+      Reflect.deleteProperty(video, 'buffered');
+      return original(target);
+    };
+  });
+  await seek(page, 10);
+  await expect.poll(() => video.evaluate(v => Object.hasOwn(v, 'buffered'))).toBe(true);
+  await seek(page, 22);
+  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(22);
+  await expect(page.locator('.player-seek-still')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

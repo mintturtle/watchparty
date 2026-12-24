@@ -269,6 +269,12 @@ export class AvMedia implements PlayerMedia {
     const startAfter = coalesce ? performance.now() + 250 : 0;
     const revision = audioId === undefined ? ++this.seekRevision : this.seekRevision;
     const superseded = () => audioId === undefined && revision !== this.seekRevision;
+    // Poll only while this target is current. The engine command itself must
+    // settle before we can dispatch another command to the same demuxer.
+    const waitForTarget = async (ready: () => boolean, timeoutMs?: number) => {
+      await this.waitForMedia(() => superseded() || ready(), timeoutMs);
+      return !superseded();
+    };
     this.preparedRange = emptyRanges;
     this.seekingValue = true; this.pendingSeeks++;
     return this.enqueue(async player => {
@@ -305,7 +311,7 @@ export class AvMedia implements PlayerMedia {
               native.buffered.start(i) <= value && native.buffered.end(i) >= Math.min(value + 3, this.durationValue))) {
           try {
             native.currentTime = value;
-            await this.waitForMedia(() => !native.seeking && native.readyState >= 2, 750);
+            if (!await waitForTarget(() => !native.seeking && native.readyState >= 2, 750)) return;
             if (Math.abs(native.currentTime - value) < 0.5) return;
           } catch (reason) {
             if (this.closed) throw reason;
@@ -324,8 +330,10 @@ export class AvMedia implements PlayerMedia {
         const subtitles = audioId !== undefined ? player.subtitleRender : undefined;
         const active = subtitles?.render.store.actives.slice();
         if (audioId !== undefined) await player.selectAudio(audioId);
+        if (superseded()) return;
         const previousFrames = this.softwarePlayback ? player.getStats().videoFrameRenderCount : 0n;
         await player.seek(BigInt(Math.round(value * 1000)));
+        if (superseded()) return;
         const video = this.video();
         if (this.softwarePlayback) {
           // A new target can arrive while the decoder is already seeking.
@@ -341,11 +349,11 @@ export class AvMedia implements PlayerMedia {
           // Audio/video timestamps may begin a fraction after the requested
           // time. Accept that gap instead of waiting forever for absent samples.
           const range = () => Array.from({ length: video.buffered.length }, (_, index) => index).find(index => video.buffered.start(index) <= value + 0.25 && video.buffered.end(index) >= Math.min(value + 0.05, this.durationValue));
-          await this.waitForMedia(() => range() !== undefined || (video.readyState >= 2 && video.buffered.length > 0 && video.buffered.start(0) > value + 0.25));
+          if (!await waitForTarget(() => range() !== undefined || (video.readyState >= 2 && video.buffered.length > 0 && video.buffered.start(0) > value + 0.25))) return;
           // Some Matroska cue indexes choose the following cluster near the
           // beginning. Retry from an earlier position so the target is decoded.
           if (range() === undefined) await player.seek(BigInt(Math.round(Math.max(0, value - 15) * 1000)));
-          await this.waitForMedia(() => range() !== undefined);
+          if (!await waitForTarget(() => range() !== undefined)) return;
           const aligned = Math.max(value, video.buffered.start(range()!));
           if (!this.localFile && !player.isLive() && audioId === undefined) {
             // Hold the presentation clock while MSE continues filling. This
@@ -360,7 +368,7 @@ export class AvMedia implements PlayerMedia {
             if (!paused && !this.closed) await video.play();
           } else {
             video.currentTime = aligned;
-            await this.waitForMedia(() => !video.seeking && video.readyState >= 2);
+            if (!await waitForTarget(() => !video.seeking && video.readyState >= 2)) return;
           }
         }
         if (!this.closed && subtitles && active?.length && subtitles === player.subtitleRender
@@ -371,6 +379,8 @@ export class AvMedia implements PlayerMedia {
           }
         }
         this.pausedValue = paused || !!video?.ended;
+      } catch (reason) {
+        if (!superseded()) throw reason;
       } finally {
         try {
           if (!this.closed && resumedForSeek) await player.pause();
