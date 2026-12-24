@@ -1,5 +1,6 @@
 import { cp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { precedingTrackPosition } from './matroska-cue.mjs';
 import { resolve } from 'node:path';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -58,6 +59,15 @@ replaceOnce('getStats(){return this.GlobalData.stats}', `getPacketHorizon() {
 replaceOnce('let i=10;if(w.Yj(this.source)||this.source instanceof de.A)', 'let i=10;if(w.Yj(this.source)||this.source instanceof de.A||(!this.useMSE&&this.source instanceof File))');
 replaceOnce('controlPort:this.controller.getMuxerControlPort(),isLive:', 'controlPort:this.controller.getMuxerControlPort(),remoteVod:typeof this.source==="string"&&!this.isLive_,isLive:');
 await writeFile(filename, bundle);
+
+// Version-pinned equivalent of avplayer-matroska-cue.patch.
+const matroskaFilename = resolve(destination, '573.avplayer.js');
+const matroskaChunk = await readFile(matroskaFilename, 'utf8');
+const cueLookup = 'const e=t.privData;for(let t=0;t<this.context.cues.entry.length;t++)if((this.context.cues.entry[t].time||BigInt(0))*BigInt(0|this.context.info.timestampScale)/BigInt(1e3)>n){const a=this.context.cues.entry[Math.max(t-1,0)].pos;if(a.length){const t=a.find((t=>t.track===e.number));if(t){d=t.pos+this.context.segmentStart;break}}}';
+if (matroskaChunk.split(cueLookup).length !== 2) throw new Error('AVPlayer Matroska cue patch no longer matches the pinned build');
+const trackLookup = `const pos=(${precedingTrackPosition})(this.context.cues.entry,t.privData.number,BigInt(this.context.info.timestampScale),n);if(pos!==undefined)d=pos+this.context.segmentStart;`;
+await writeFile(matroskaFilename, matroskaChunk.replace(cueLookup, trackLookup));
+await cp(resolve(root, 'vendor-patches/avplayer-matroska-cue.patch'), resolve(destination, 'avplayer-matroska-cue.patch'));
 
 // A queued audio/video mux tick can run after the browser detaches the track.
 // Stop that loop before it can read buffered ranges or enqueue another packet.

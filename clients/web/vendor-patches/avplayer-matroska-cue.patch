@@ -1,0 +1,22 @@
+--- a/packages/avformat/src/formats/IMatroskaFormat.ts
++++ b/packages/avformat/src/formats/IMatroskaFormat.ts
+@@ -1224,16 +1224,9 @@
+       for (let i = 0; i < this.context.cues.entry.length; i++) {
+         const cue = this.context.cues.entry[i]
+         const time = (cue.time || 0n) * static_cast<int64>(this.context.info.timestampScale) / 1000n
+-        if (time > pts) {
+-          const poses = this.context.cues.entry[Math.max(i - 1, 0)].pos
+-          if (poses.length) {
+-            const matchPos = poses.find((p) => p.track === track.number)
+-            if (matchPos) {
+-              pos = matchPos.pos + this.context.segmentStart
+-              break
+-            }
+-          }
+-        }
++        if (time > pts) break
++        const match = cue.pos.find((p) => p.track === track.number)
++        if (match) pos = match.pos + this.context.segmentStart
+       }
+     }
+ 

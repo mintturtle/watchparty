@@ -24,3 +24,6 @@ The corresponding source change accompanies these assets as avplayer-mse-detach.
 
 The avplayer-vod-buffer.patch source change separates remote VOD startup and
 seek preparation from byte-budgeted read-ahead during playback.
+
+The avplayer-matroska-cue.patch source change selects the preceding seek cue
+for the requested track when Matroska cues from several tracks are interleaved.
