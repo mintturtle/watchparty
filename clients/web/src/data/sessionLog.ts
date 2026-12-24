@@ -1,4 +1,6 @@
 const events = new Set([
+  'voice.rtp', 'player.seek_phase', 'player.engine_event', 'player.media_event', 'room.sync_warning',
+  'voice.signaling', 'voice.roster', 'voice.peer_created', 'voice.ice_state', 'voice.gathering', 'voice.negotiation', 'voice.retry', 'voice.closed',
   'player.source_attached',
   'player.source_detached',
   'app.connectivity',
@@ -50,16 +52,16 @@ const events = new Set([
   'window.error',
 ]);
 const states = new Set(
-  'off requesting reconnecting settings party-manager room-preview party mse non_mse software native hevc other local remote idle empty connecting connected disconnected failed closed new checking completed loading playing paused buffering error ready active inactive ended waiting started stopped browser avplayer engine_failure startup_failure hidden visible online offline preview home room joining create join restore reset refresh profile leave GET POST PATCH DELETE APPLIED UNAVAILABLE'.split(
+  'invite respond commit cancel failed queued engine_start engine_done first_frame resumed settled superseded data_wait automatic user deadline operation_failure degraded stable have-local-offer have-remote-offer gathering complete played firstVideoRendered seeking seeked stalled suspend loadeddata loadedmetadata canplay progress pause waiting offer answer ice restart resume off requesting reconnecting settings party-manager room-preview party mse non_mse software native hevc other local remote idle empty connecting connected disconnected failed closed new checking completed loading playing paused buffering error ready active inactive ended waiting started stopped browser avplayer engine_failure startup_failure hidden visible online offline preview home room joining create join restore reset refresh profile leave GET POST PATCH DELETE APPLIED UNAVAILABLE'.split(
     ' '
   )
 );
 const numeric = new Set(
-  'operation attempt generation retries members peers tracks status revision sequence pending elapsedMs delayMs'.split(
+  'received lost sent seekId syncId positionMs targetPositionMs bufferedMs readyState networkState seconds operation attempt generation retries members peers tracks status revision sequence pending elapsedMs delayMs'.split(
     ' '
   )
 );
-const flags = new Set('retry muted restored refresh fatal online connected'.split(' '));
+const flags = new Set('retry muted restored refresh fatal online connected buffered superseded seeking paused'.split(' '));
 const codes = new Set(
   `
 ALREADY_IN_ROOM AUTH_UNAVAILABLE CHAT_MESSAGE_CONFLICT CHAT_SEND_TIMEOUT FORBIDDEN
@@ -125,17 +127,22 @@ export function diagnosticTrail() {
     }));
 }
 let operationSequence = 0;
+let lastSeekId = 0, lastSyncId = 0;
+export function playbackDiagnosticContext() { return {seekId: lastSeekId, syncId: lastSyncId}; }
 export function nextOperationId() {
   return ++operationSequence;
 }
 function append(record: object) {
-  lines.push(JSON.stringify({ ...record, elapsedSec: Math.floor(performance.now() / 1000) }));
+  lines.push(JSON.stringify({ recordedMs: Math.round(performance.now()), ...record, elapsedSec: Math.floor(performance.now() / 1000) }));
+  if (lines.length > 20000) lines.splice(0, 1000);
 }
 export function diagnosticEvent(
   event: string,
   fields: Record<string, string | number | boolean | undefined> = {}
 ) {
   if (!events.has(event)) return;
+  if (event === 'player.seek_phase' && typeof fields.seekId === 'number') lastSeekId = fields.seekId;
+  if (event === 'room.sync_requested' && typeof fields.syncId === 'number') lastSyncId = fields.syncId;
   const data: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(fields)) {
     if (typeof value === 'boolean' && flags.has(key)) data[key] = value;
@@ -146,6 +153,7 @@ export function diagnosticEvent(
       data.code = codes.has(value) || types.has(value) ? value : 'UNKNOWN';
     else if (
       [
+        'phase', 'origin',
         'state',
         'status',
         'stream',
@@ -166,7 +174,7 @@ export function diagnosticEvent(
   append({ event, ...data });
   if (event.startsWith('console.')) return;
   trail.push({ recorded: performance.now(), category: 'application', message: event, data });
-  if (trail.length > 12) trail.shift();
+  if (trail.length > 200) trail.shift();
 }
 /** Fixed route labels only: identifiers, invitation codes, query values and unknown paths are never retained. */
 export function diagnosticRoute(path: string): string {

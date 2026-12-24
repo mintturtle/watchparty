@@ -76,6 +76,16 @@ internal actual fun rememberPlatformVideoPlayer(
                 currentOnStateChanged(handle.toVideoPlayerState())
             }
 
+            override fun onRenderedFirstFrame() { handle.onSeekFrame() }
+
+            override fun onIsLoadingChanged(isLoading: Boolean) {
+                log.i("player.loading enabled=$isLoading positionMs=${player.currentPosition} bufferedMs=${player.bufferedPosition}")
+            }
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                log.i("player.discontinuity state=$reason positionMs=${newPosition.positionMs}")
+            }
+
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 currentOnStateChanged(handle.toVideoPlayerState())
             }
@@ -185,9 +195,20 @@ internal class ExoPlayerVideoPlayerHandle(
 ) : VideoPlayerHandle {
     private val decoderRecovery = DecoderResourceRecovery(scope)
     private var hasPlayed = false
+    private var seekSequence = 0L
+    private var seekStarted = 0L
+    private var seekTarget = 0L
+    private var awaitingSeekFrame = false
+    internal fun onSeekFrame() {
+        if (!awaitingSeekFrame || kotlin.math.abs(player.currentPosition - seekTarget) > 500) return
+        awaitingSeekFrame = false
+        log.i("player.seek_frame seekId=$seekSequence elapsedMs=${android.os.SystemClock.elapsedRealtime() - seekStarted} targetPositionMs=$seekTarget positionMs=${player.currentPosition}")
+    }
+
 
     internal fun onPlaybackStarted() {
         hasPlayed = true
+        if (seekStarted > 0) log.i("player.seek_resumed seekId=$seekSequence elapsedMs=${android.os.SystemClock.elapsedRealtime() - seekStarted}")
     }
 
     override fun load(url: String) {
@@ -352,11 +373,19 @@ internal class ExoPlayerVideoPlayerHandle(
     override fun seekTo(positionMs: Long) {
         val target = positionMs.coerceAtLeast(0L)
         log.i("seekTo requested=${positionMs}ms target=${target}ms before=${player.currentPosition}ms state=${player.playbackState} playing=${player.isPlaying}")
+        if (awaitingSeekFrame) log.i("player.seek_superseded seekId=$seekSequence")
+        seekSequence++
+        seekStarted = android.os.SystemClock.elapsedRealtime()
+        seekTarget = target
+        awaitingSeekFrame = true
+        val source = if (player.currentMediaItem?.localConfiguration?.uri?.scheme in listOf("http", "https")) "remote" else "local"
+        log.i("player.seek_input seekId=$seekSequence positionMs=${player.currentPosition} targetPositionMs=$target buffered=${target >= player.currentPosition && target <= player.bufferedPosition} source=$source")
+        log.i("player.seek_engine seekId=$seekSequence elapsedMs=${android.os.SystemClock.elapsedRealtime() - seekStarted}")
         player.seekTo(target)
     }
 
     override fun seekBy(deltaMs: Long) {
-        player.seekTo((player.currentPosition + deltaMs).coerceAtLeast(0L))
+        seekTo((player.currentPosition + deltaMs).coerceAtLeast(0L))
     }
 
     override fun setVolume(volume: Float) {

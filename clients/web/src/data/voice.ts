@@ -62,6 +62,7 @@ function code(error: unknown) {
 
 /** Microphone-only mesh; lifetime is independent of the movie player. */
 export class MeshVoice {
+  private lastStatsLog = 0
   private diagnosticState = ''
   private state: VoiceState = { status: 'off', muted: true, members: {} }
   private descriptor?: Descriptor
@@ -311,6 +312,7 @@ export class MeshVoice {
     })
   }
   private async configuration(generation?: string, operation: 'join' | 'resume' | 'refresh' = generation ? 'resume' : 'join') {
+    diagnosticEvent('voice.signaling', {action: operation});
     const result = await this.options.request<Descriptor>(`/v1/rooms/${this.options.roomId}/voice/config`, { operation, ...(generation ? { voiceSessionId: generation } : {}) })
     if (result.mode !== 'MESH' || result.roomId !== this.options.roomId || (!/^\/[a-z0-9-]{1,64}\/voice\/[^/]+$/.test(result.namespace) || !result.namespace.endsWith(`/voice/${this.options.roomId}`))) throw new Error('Unexpected voice configuration')
     return result
@@ -351,6 +353,7 @@ export class MeshVoice {
       this.cancelOpen = () => finish(new Error('Voice connection cancelled'))
       socket.on('voice.roster', (payload: { members: Member[] }) => this.enqueue(async () => {
         if (!owns() || this.socket !== socket) return
+        diagnosticEvent('voice.roster', {members: payload.members.length});
         try { await this.applyRoster(payload.members) }
         catch (error) {
           logHandledException('voice.roster', error);
@@ -478,6 +481,7 @@ export class MeshVoice {
     this.rosterReady = true; this.updateStatus()
   }
   private createPeer(member: Member, retries = 0, offer = true): Peer {
+    diagnosticEvent('voice.peer_created', {retries, peers: this.peers.size});
     const pc = new RTCPeerConnection({ iceServers: this.descriptor!.iceServers })
     const epoch = (this.epochs.get(member.membershipId) ?? 0) + 1
     this.epochs.set(member.membershipId, epoch)
@@ -490,6 +494,9 @@ export class MeshVoice {
     } else if (this.descriptor!.membershipId < member.membershipId) {
       peer.listenSender = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender
     }
+    pc.oniceconnectionstatechange = () => diagnosticEvent('voice.ice_state', {state: pc.iceConnectionState, generation: epoch});
+    pc.onicegatheringstatechange = () => diagnosticEvent('voice.gathering', {state: pc.iceGatheringState, generation: epoch});
+    pc.onsignalingstatechange = () => diagnosticEvent('voice.negotiation', {state: pc.signalingState, generation: epoch});
     pc.ondatachannel = event => event.channel.close()
     pc.ontrack = event => {
       if (!this.live(peer)) return
@@ -644,6 +651,7 @@ export class MeshVoice {
   }
 
   private async retry(peer: Peer, notify: boolean) {
+    diagnosticEvent('voice.retry', {generation:peer.fence.local,retries:peer.retries});
     if (!this.live(peer) || !this.rosterReady || !this.socket?.connected || this.authPaused) return
     if (peer.retrying || peer.exhausted) return
     if (peer.retries >= 3) { peer.exhausted = true; this.closePeer(peer); this.updateStatus(); return }
@@ -749,7 +757,7 @@ export class MeshVoice {
           stats.forEach(report => {
             const member = this.state.members[peer.member.membershipId]
             if (member && report.type === 'candidate-pair' && report.state === 'succeeded' && report.localCandidateId) member.candidateType = stats.get(report.localCandidateId)?.candidateType
-            if (member && report.type === 'inbound-rtp') { member.packetsReceived = report.packetsReceived; member.packetsLost = report.packetsLost }
+            if (member && report.type === 'inbound-rtp') { if (performance.now()-this.lastStatsLog>10000) { this.lastStatsLog=performance.now(); diagnosticEvent('voice.rtp',{generation:peer.fence.local,received:report.packetsReceived,lost:report.packetsLost}); } member.packetsReceived = report.packetsReceived; member.packetsLost = report.packetsLost }
             if (report.kind !== 'audio' && report.mediaType !== 'audio') return
             const local = report.type === 'media-source'
             if (!local && report.type !== 'inbound-rtp') return

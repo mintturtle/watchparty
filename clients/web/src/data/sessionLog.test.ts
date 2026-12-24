@@ -36,3 +36,10 @@ describe('session diagnostics', () => {
     expect(diagnosticError(new Error('private message'))).toBe('UNKNOWN');
   });
 });
+
+ it('retains seek correlation and timing while rejecting media and signaling payloads', () => {
+   diagnosticEvent('player.seek_phase', {seekId:42, phase:'engine_start', targetPositionMs:12000, elapsedMs:321, buffered:true, source:'local', url:'private-media', sdp:'private-sdp', token:'secret'});
+   const entry=JSON.parse(sessionLog().split('\n').at(-1)!);
+   expect(entry).toMatchObject({seekId:42, phase:'engine_start', targetPositionMs:12000, elapsedMs:321, buffered:true, source:'local'});
+   expect(JSON.stringify(entry)).not.toMatch(/private|secret|sdp|token/);
+ });

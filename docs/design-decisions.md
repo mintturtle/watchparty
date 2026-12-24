@@ -732,3 +732,8 @@ An info button beside Sync in the room’s playback bar opens a dismissible popo
 ### Web buffering for remote on-demand video
 
 The integrated web player prepares about three seconds of playable audio and video at startup and after an ordinary seek, or the remaining media near the end. During a seek it holds the picture until the requested position is ready and preserves the viewer’s play or pause choice. During playback it reads ahead toward five minutes within a per-track byte budget. The timeline displays the ranges the active player reports, including gaps and evictions. Browser-managed playback uses the buffering policy available on that device.
+
+
+### 2026-12-24: Runtime diagnostics are a core product requirement
+
+Player, voice, synchronization and connection operations must produce structured, privacy-filtered incident timelines in existing session reports. Seek measurements distinguish engine completion, frame readiness and actual displayed-frame callbacks, with monotonic durations and local operation IDs. Sync warnings are recorded at display time with their trigger and connection state. Reports include build metadata. Sample repeated metrics and bound retained history. Never collect media URLs/names, voice audio, SDP, candidate addresses or credentials. Android sync-card layout capture is outside this change.

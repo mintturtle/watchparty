@@ -1,4 +1,4 @@
-import { logHandledException } from '../data/sessionLog';
+import { nextOperationId, playbackDiagnosticContext, diagnosticEvent, diagnosticError, logHandledException } from '../data/sessionLog';
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { Snapshot } from '../data/contracts';
 import type { RoomConnection } from '../data/realtime';
@@ -8,6 +8,8 @@ import { readyForSync, type PlayerSyncBridge, type PlayerSyncInfo } from './play
 import { t } from '../i18n';
 interface Options { localFile?: {fileName:string; selectedName:string; choose():void; loading:boolean; readySession:string; clear():void; cancelSource():Promise<void>}; snapshot:Snapshot|null;identityId:string;connected:boolean;connection:MutableRefObject<RoomConnection|null>;frame:SyncStateFrame|null;notify(message:string):void }
 export function useGroupSync(o:Options) {
+
+ const warn=(reason:string)=>{diagnosticEvent('room.sync_warning',{...playbackDiagnosticContext(),reason,connected:o.connected,seeking:bridge.current?.info().seeking??false});o.notify(t('Sync unavailable. Try again.'));};
  const bridge=useRef<PlayerSyncBridge|null>(null);
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[tick,setTick]=useState(0);
  const [engaged,setEngaged]=useState(false);
@@ -20,7 +22,15 @@ export function useGroupSync(o:Options) {
  const session=o.snapshot?.stream.sessionId||'';const ownerName=o.snapshot?.members.find(x=>x.isOwner)?.displayName||o.snapshot?.ownerName||t('Host');
  const included=state?.participants.some(x=>x.membershipId===self?.membershipId&&x.response==='ACCEPTED')||false;
  const invoke=async(action:'invite'|'respond'|'commit'|'cancel'|'ready'|'failed',extra:Record<string,unknown>={})=>{
-   if(!o.connection.current)throw Error('NETWORK');return o.connection.current.syncCommand(action,{requestId:stateRef.current?.requestId||attempt.current,...extra});
+   const syncId=nextOperationId(), started=performance.now();
+   diagnosticEvent('room.sync_requested',{syncId,origin:action==='ready'||action==='failed'?'automatic':'user',action,connected:o.connected});
+   try {
+     if(!o.connection.current)throw Error('NETWORK');
+     const result=await o.connection.current.syncCommand(action,{requestId:stateRef.current?.requestId||attempt.current,...extra});
+     diagnosticEvent('room.sync_result',{syncId,elapsedMs:Math.round(performance.now()-started),state:'completed'});
+     return result;
+   } catch(error) { diagnosticEvent('room.sync_result',{syncId,elapsedMs:Math.round(performance.now()-started),state:'failed',code:diagnosticError(error)});throw error; }
+
  };
  const restore=async(play?:boolean)=>{const player=bridge.current;const before=saved.current;saved.current=null;setEngaged(false);prepared.current='';lastReady.current=null;if(player&&before){player.seek(before.positionMs);if(play??before.playing)await player.play();else await player.pause();}};
  const fail=(message:string)=>{setEngaged(false);setOpen(false);if(o.snapshot?.stream.sourceKind==='LOCAL_FILE')void restore().catch(e=>logHandledException('localSync.restore',e));else saved.current=null;o.notify(message);};
@@ -59,13 +69,13 @@ export function useGroupSync(o:Options) {
    if(s?.phase==='PREPARING'||s?.phase==='SCHEDULED'||!o.connected||!player||player.sessionId!==session)return;
    const info=player.info();if(info.seeking||info.error||(!info.localFileOpened&&(!info.ready||!info.seekable)))return;
    const now=performance.now();if(!pending.deadline)pending.deadline=now+30000;
-   if(now>=pending.deadline){pending.session='';o.notify(t('Sync unavailable. Try again.'));return;}
+   if(now>=pending.deadline){pending.session='';warn('deadline');return;}
    if(pending.inFlight)return;
    if(pending.target){const expected=pending.target.positionMs+(pending.target.playing?now-pending.target.receivedAt:0);if(Math.abs(info.positionMs-expected)<500&&info.playing===pending.target.playing){pending.session='';return;}}
    if(now<pending.nextTry)return;
    const connection=o.connection.current;if(!connection)return;
    pending.inFlight=true;pending.nextTry=now+3000;
-   void connection.sync(info.positionMs).then(async result=>{
+   void connection.sync(info.positionMs, 'automatic').then(async result=>{
      if(join.current!==pending||pending.session!==session||bridge.current!==player||stateRef.current?.phase==='PREPARING'||stateRef.current?.phase==='SCHEDULED')return;
      if(result?.status!=='APPLIED')return;
      if(o.localFile && (result.targetPositionMs>=info.durationMs || result.targetPositionMs<0)){pending.session='';o.notify(t('Couldn’t sync. Back to where you were.'));return;}
@@ -115,7 +125,7 @@ export function useGroupSync(o:Options) {
      logHandledException("useGroupSync.useGroupSync.timeout.11", handledError); });setOpen(false);o.notify(t('Sync stopped. You can keep watching.'));},wait);
    return()=>clearTimeout(timeout);
  },[engaged,o.connected,state?.phase,state?.deadlineMs]);
- const run=async(operation:()=>Promise<void>)=>{if(busy)return;setBusy(true);try{await operation();}catch (handledError){ logHandledException("useGroupSync.useGroupSync.run.12", handledError); if(saved.current&&!activeSync(stateRef.current))await restore().catch((handledError)=>{ logHandledException("useGroupSync.useGroupSync.run.13", handledError); });o.notify(t('Sync unavailable. Try again.'));}finally{setBusy(false);}};
+ const run=async(operation:()=>Promise<void>)=>{if(busy)return;setBusy(true);try{await operation();}catch (handledError){ logHandledException("useGroupSync.useGroupSync.run.12", handledError); if(saved.current&&!activeSync(stateRef.current))await restore().catch((handledError)=>{ logHandledException("useGroupSync.useGroupSync.run.13", handledError); });diagnosticEvent('room.sync_warning',{code:diagnosticError(handledError),reason:'operation_failure',connected:o.connected,seeking:bridge.current?.info().seeking??false});warn('operation_failure');}finally{setBusy(false);}};
  const ask=()=>void run(async()=>{const p=bridge.current;if(!p)throw Error('PLAYER_UNAVAILABLE');saved.current=p.info();await p.pause();setEngaged(true);attempt.current=crypto.randomUUID();await invoke('invite',{requestId:attempt.current,positionMs:Math.round(p.info().positionMs)});});
  const respond=(response:'ACCEPTED'|'DECLINED'|'WITHDRAWN')=>void run(async()=>{
    if(response==='ACCEPTED'&&o.localFile&&!o.localFile.selectedName){o.localFile.choose();return;}

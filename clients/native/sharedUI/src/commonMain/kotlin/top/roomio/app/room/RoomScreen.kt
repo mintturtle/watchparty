@@ -340,7 +340,10 @@ private fun RoomScreenContent(
             when (effect) {
                 RoomEffect.StopPlayer -> { playerHandle?.stop(); loadedVideoUrl=null }
                 is RoomEffect.PlayerPlaying -> if(effect.playing)playerHandle?.play()else playerHandle?.pause()
-                is RoomEffect.GroupSyncNotice -> snackbarHost.showSnackbar(syncNoticeMessages.getValue(effect.notice))
+                is RoomEffect.GroupSyncNotice -> {
+                    log.i("room.sync_notice reason=${effect.notice}")
+                    snackbarHost.showSnackbar(syncNoticeMessages.getValue(effect.notice))
+                }
                 is RoomEffect.SeekTo -> {
                     log.i("effect SeekTo target=${effect.positionMs}ms handle=${playerHandle != null} playback=${state.playback}")
                     playerHandle?.seekTo(effect.positionMs)
@@ -350,7 +353,7 @@ private fun RoomScreenContent(
                     snackbarHost.showSnackbar(syncComplete)
                 }
                 RoomEffect.SyncUnavailable -> {
-                    log.i("effect SyncUnavailable → snackbar")
+                    log.i("room.sync_warning connected=${state.chat.connected} reason=unavailable")
                     snackbarHost.showSnackbar(syncUnavailable)
                 }
                 RoomEffect.PartyCodeCopied -> snackbarHost.showSnackbar(partyCodeCopied)

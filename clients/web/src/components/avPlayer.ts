@@ -1,4 +1,4 @@
-import { diagnosticEvent, logHandledException } from '../data/sessionLog';
+import { diagnosticEvent, nextOperationId, logHandledException } from '../data/sessionLog';
 import { t } from '../i18n';
 import { plainCueText } from './subtitles';
 
@@ -185,7 +185,7 @@ export class AvMedia implements PlayerMedia {
       container: this.container, enableWorker: false, checkUseMSE: () => true,
       preLoadTime: this.localFile ? 4 : 3, getWasm: (type: string, codecId?: number) => this.codecResource(type, codecId),
     });
-    const listen = (name: string, action: () => void) => player.on(name, () => { if (!this.closed) action(); });
+    const listen = (name: string, action: () => void) => player.on(name, () => { if (!this.closed) { diagnosticEvent('player.engine_event', {state: name, positionMs: Math.max(0, Math.round(this.currentTime * 1000)), pending: this.pendingSeeks}); action(); } });
     listen('played', () => {
       this.attachNativeVideo();
       const pending = this.pendingSubtitle;
@@ -266,13 +266,22 @@ export class AvMedia implements PlayerMedia {
   }
   seek(seconds: number) { return this.seekTo(seconds); }
   private seekTo(target: number | (() => number), audioId?: number, coalesce = false): Promise<unknown> {
+    const seekId = nextOperationId(), inputAt = performance.now();
+    const phase = (phase: string, extra: Record<string, string | number | boolean> = {}) => diagnosticEvent('player.seek_phase', {
+      seekId, phase, elapsedMs: Math.round(performance.now() - inputAt), positionMs: Math.max(0, Math.round(this.currentTime * 1000)),
+      codec: this.player?.getStreams().some(s => s.mediaType === 'Video' && s.codecparProxy.codecId === hevcCodecId) ? 'hevc' : 'other', source: this.localFile ? 'local' : 'remote', decoder: this.softwarePlayback ? 'software' : this.player?.isMSE() ? 'mse' : 'non_mse',
+      ...extra,
+    });
+    phase('queued', typeof target === 'number' ? {targetPositionMs: Math.round(target * 1000), buffered: Array.from({length: this.buffered.length}, (_, i) => i).some(i => this.buffered.start(i) <= target && this.buffered.end(i) >= target)} : {});
     const startAfter = coalesce ? performance.now() + 250 : 0;
     const revision = audioId === undefined ? ++this.seekRevision : this.seekRevision;
     const superseded = () => audioId === undefined && revision !== this.seekRevision;
     // Poll only while this target is current. The engine command itself must
     // settle before we can dispatch another command to the same demuxer.
     const waitForTarget = async (ready: () => boolean, timeoutMs?: number) => {
-      await this.waitForMedia(() => superseded() || ready(), timeoutMs);
+      const waitingAt = performance.now();
+      try { await this.waitForMedia(() => superseded() || ready(), timeoutMs); }
+      finally { phase('data_wait', {delayMs: Math.round(performance.now()-waitingAt)}); }
       return !superseded();
     };
     this.preparedRange = emptyRanges;
@@ -288,6 +297,7 @@ export class AvMedia implements PlayerMedia {
       }
       if (audioId !== undefined && player.getSelectedAudioStreamId() === audioId) return;
       const value = typeof target === 'function' ? target() : target;
+      phase('engine_start', {targetPositionMs: Math.round(value * 1000)});
       const paused = this.pausedValue || !!this.video()?.paused;
       const native = this.video();
       // Keep AVPlayer's packet pump running, but present a still while it
@@ -333,12 +343,22 @@ export class AvMedia implements PlayerMedia {
         if (superseded()) return;
         const previousFrames = this.softwarePlayback ? player.getStats().videoFrameRenderCount : 0n;
         await player.seek(BigInt(Math.round(value * 1000)));
+        phase('engine_done');
+        const rendered = this.video();
+        if (rendered?.requestVideoFrameCallback) {
+          const observeFrame: VideoFrameRequestCallback = (_now, metadata) => {
+            if (this.closed || superseded() || performance.now()-inputAt > 30000) return;
+            if (Math.abs(metadata.mediaTime - value) < 0.5) phase('first_frame');
+            else rendered.requestVideoFrameCallback(observeFrame);
+          };
+          rendered.requestVideoFrameCallback(observeFrame);
+        }
         if (superseded()) return;
         const video = this.video();
         if (this.softwarePlayback) {
           // A new target can arrive while the decoder is already seeking.
           // Finish cleanup without waiting for a frame we no longer need.
-          if (!await this.waitForSoftwareFrame(player, value, previousFrames, superseded)) {
+          if (!await this.waitForSoftwareFrame(player, value, previousFrames, superseded, () => phase('first_frame'))) {
             this.callbacks.seekMissed?.();
           }
         }
@@ -378,6 +398,8 @@ export class AvMedia implements PlayerMedia {
             if (cue.start <= time && time < cue.end) subtitles.render.framing(cue.__dialogue);
           }
         }
+        phase('ready');
+        if (!paused) phase('resumed');
         this.pausedValue = paused || !!video?.ended;
       } catch (reason) {
         if (!superseded()) throw reason;
@@ -391,6 +413,7 @@ export class AvMedia implements PlayerMedia {
         if (!this.closed) player.setVolume(this.mutedValue || this.pendingSeeks > 1 ? 0 : this.volumeValue);
       }
     }).finally(() => {
+      phase(superseded() ? 'superseded' : 'settled', {superseded: superseded()});
       this.pendingSeeks--; this.seekingValue = false;
       if (!this.closed && !this.pendingSeeks) {
         this.player?.setVolume(this.mutedValue ? 0 : this.volumeValue);
@@ -408,7 +431,7 @@ export class AvMedia implements PlayerMedia {
     return this.video()?.readyState ?? 0;
   }
   get canSeek() { return !!this.seekable.length || (this.softwarePlayback && Number.isFinite(this.duration)); }
-  private async waitForSoftwareFrame(player: RuntimePlayer, target: number, previousFrames: bigint, superseded: () => boolean) {
+  private async waitForSoftwareFrame(player: RuntimePlayer, target: number, previousFrames: bigint, superseded: () => boolean, onFrame?: () => void) {
     // Matroska can land on the following keyframe. Once the clock has
     // overshot, waiting for it to come back only triggers the stall timeout.
     // Back up at most twice and let the muted decoder advance to the target.
@@ -422,7 +445,7 @@ export class AvMedia implements PlayerMedia {
       });
       if (superseded()) return true;
       const stats = player.getStats();
-      if (Number(stats.videoCurrentTime) / 1000 <= target + 0.45) return true;
+      if (Number(stats.videoCurrentTime) / 1000 <= target + 0.45) { onFrame?.(); return true; }
       if (attempt === backtracks.length || seekFrom === 0) return false;
       previousFrames = stats.videoFrameRenderCount;
       seekFrom = Math.max(0, target - backtracks[attempt]);

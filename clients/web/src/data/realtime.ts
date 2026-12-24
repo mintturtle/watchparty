@@ -1,6 +1,6 @@
 import { logHandledException } from './sessionLog';
 import { SyncClock, type GroupSyncState, type SyncStateFrame } from './groupSync';
-import { diagnosticEvent, diagnosticError } from './sessionLog';
+import { nextOperationId, diagnosticEvent, diagnosticError } from './sessionLog';
 import { io, type Socket } from 'socket.io-client';
 import { ApiError, backendUrl, request } from './api';
 import type { ChatPage, RoomEvent, Snapshot, SyncResult } from './contracts';
@@ -134,16 +134,17 @@ export class RoomConnection {
     const stream = this.snapshot?.stream;
     if (this.socket?.connected && this.authReady && stream?.state === 'ACTIVE') this.socket.volatile.emit('playback.report', { streamSessionId: stream.sessionId, positionMs: Math.max(0, Math.round(positionMs)), playing });
   }
-  async sync(positionMs: number): Promise<SyncResult | undefined> {
+  async sync(positionMs: number, origin: 'automatic' | 'user' = 'user'): Promise<SyncResult | undefined> {
     const stream = this.snapshot?.stream;
     if (!this.socket?.connected || !this.authReady || stream?.state !== 'ACTIVE') throw new ApiError('NETWORK');
-    diagnosticEvent('room.sync_requested', { positionMs: Math.round(positionMs) });
+    const syncId = nextOperationId(), syncStarted = performance.now();
+    diagnosticEvent('room.sync_requested', {syncId, origin, positionMs: Math.round(positionMs)});
     const requestId = crypto.randomUUID();
     const sessionId = stream.sessionId;
     this.syncRequest = requestId;
     const result = await new Promise<SyncResult>((resolve, reject) => {
-      const timer = setTimeout(() => { this.syncWaiters.delete(requestId); diagnosticEvent('room.sync_timeout'); reject(new ApiError('NETWORK')); }, 10000);
-      this.syncWaiters.set(requestId, { resolve, reject, timer });
+      const timer = setTimeout(() => { this.syncWaiters.delete(requestId); diagnosticEvent('room.sync_timeout', {syncId, origin, elapsedMs: Math.round(performance.now()-syncStarted)}); reject(new ApiError('NETWORK')); }, 10000);
+      this.syncWaiters.set(requestId, { resolve: value => { diagnosticEvent('room.sync_result', {syncId, origin, status: value.status, targetPositionMs: value.targetPositionMs, elapsedMs: Math.round(performance.now()-syncStarted)}); resolve(value); }, reject, timer });
       this.socket!.emit('sync.request', { requestId, streamSessionId: sessionId, positionMs: Math.max(0, Math.round(positionMs)) });
     });
     if (this.closed || this.syncRequest !== requestId || this.snapshot?.stream.sessionId !== sessionId || this.snapshot.stream.state !== 'ACTIVE') return;

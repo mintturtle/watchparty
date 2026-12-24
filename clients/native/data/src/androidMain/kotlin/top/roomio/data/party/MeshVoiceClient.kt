@@ -398,7 +398,7 @@ private class MeshVoiceSession(
             val muted = obj["muted"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true
             VoiceMember(id, generation, muted)
         }.filter { it.membershipId != descriptor.membershipId }
-        voiceLog.i("Voice roster: ${roster.size} remote participants")
+        voiceLog.i("voice.roster peers=${roster.size}")
         if (roster.size > MAX_REMOTE_PEERS) {
             throw PartyException("VOICE_CAPACITY_EXCEEDED", "This voice room has too many participants")
         }
@@ -435,7 +435,7 @@ private class MeshVoiceSession(
         val rtcConfig = rtcConfiguration()
         var state: PeerState? = null
         val peer = rtc.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
-            override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
+            override fun onSignalingChange(state: PeerConnection.SignalingState) { voiceLog.i("voice.signaling state=$state") }
             override fun onIceConnectionChange(stateValue: PeerConnection.IceConnectionState) {
                 scope.launch { eventMutex.withLock {
                     val observed = state ?: return@withLock
@@ -466,9 +466,9 @@ private class MeshVoiceSession(
                 } }
             }
             override fun onStandardizedIceConnectionChange(stateValue: PeerConnection.IceConnectionState) = Unit
-            override fun onConnectionChange(stateValue: PeerConnection.PeerConnectionState) = Unit
+            override fun onConnectionChange(stateValue: PeerConnection.PeerConnectionState) { voiceLog.i("voice.peer_state state=$stateValue") }
             override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
-            override fun onIceGatheringChange(stateValue: PeerConnection.IceGatheringState) = Unit
+            override fun onIceGatheringChange(stateValue: PeerConnection.IceGatheringState) { voiceLog.i("voice.gathering state=$stateValue") }
             override fun onIceCandidate(candidate: IceCandidate) {
                 val observed = state ?: return
                 scope.launch { eventMutex.withLock {
@@ -855,7 +855,7 @@ private class MeshVoiceSession(
                 if (!state.connected) continue
                 val levels = withTimeoutOrNull(STATS_CALLBACK_TIMEOUT_MS) { state.peer.readAudioLevels(state.energyDelta) }
                     ?: AudioLevels()
-                if (samples % 100 == 0) voiceLog.i("Voice RTP received=${levels.received} lost=${levels.lost} sent=${levels.sent} candidate=${levels.candidateType}")
+                if (samples % 100 == 0) voiceLog.i("voice.rtp received=${levels.received} lost=${levels.lost} sent=${levels.sent}")
                 observed[membershipId] = levels.remote >= SPEAKING_LEVEL_THRESHOLD
             }
             val ids = synchronized(speakingLock) {

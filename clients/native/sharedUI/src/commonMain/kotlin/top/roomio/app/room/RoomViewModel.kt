@@ -200,6 +200,8 @@ internal class RoomViewModel(
     private var streamSessionId: String? = null
     private var streamRevision = -1L
     private var pendingSyncRequestId: String? = null
+    private var diagnosticSyncSequence = 0L
+    private var diagnosticSyncStart = kotlin.time.TimeSource.Monotonic.markNow()
     private var automaticSyncRequest = false
     private var admissionSnapshotSeen = false
     private var joinSyncStream: String? = null
@@ -622,6 +624,7 @@ internal class RoomViewModel(
                 mutableState.update { it.copy(playback = RoomPlaybackState.ABORTED, chat = it.chat.copy(connected = false)) }
             }
             is RealtimeEvent.SyncResult -> {
+                log.i("room.sync_result syncId=$diagnosticSyncSequence automatic=$automaticSyncRequest elapsedMs=${diagnosticSyncStart.elapsedNow().inWholeMilliseconds} status=${event.status} targetPositionMs=${event.targetPositionMs}")
                 val pending = pendingSyncRequestId
                 // An echoed requestId that does not match the in-flight request
                 // is a late reply for an earlier sync; applying it would yank the
@@ -883,17 +886,20 @@ internal class RoomViewModel(
         val current = mutableState.value
         when {
             session == null -> {
-                log.w("sync skipped: realtime not connected")
+                log.w("room.sync_rejected reason=disconnected")
                 mutableEffects.tryEmit(RoomEffect.SyncUnavailable)
             }
             streamId == null || !current.hasPlayer -> {
-                log.w("sync skipped: no active stream streamSessionId=$streamId playback=${current.playback}")
+                log.w("room.sync_rejected reason=unavailable")
                 mutableEffects.tryEmit(RoomEffect.SyncUnavailable)
             }
             else -> {
                 automaticSyncRequest = automatic
                 if (!automatic) joinSyncStream = null
                 val requestId = newSyncRequestId()
+                diagnosticSyncSequence++
+                diagnosticSyncStart = kotlin.time.TimeSource.Monotonic.markNow()
+                log.i("room.sync_requested syncId=$diagnosticSyncSequence automatic=$automatic positionMs=${current.positionMs}")
                 pendingSyncRequestId = requestId
                 syncTimeoutJob?.cancel()
                 // The server answers immediately from in-memory telemetry; a
@@ -903,7 +909,7 @@ internal class RoomViewModel(
                     delay(SYNC_TIMEOUT_MS)
                     if (pendingSyncRequestId == requestId) {
                         pendingSyncRequestId = null
-                        log.w("sync timed out requestId=$requestId")
+                        log.w("room.sync_timeout syncId=$diagnosticSyncSequence elapsedMs=${diagnosticSyncStart.elapsedNow().inWholeMilliseconds}")
                         if (!automatic) mutableEffects.tryEmit(RoomEffect.SyncUnavailable)
                     }
                 }

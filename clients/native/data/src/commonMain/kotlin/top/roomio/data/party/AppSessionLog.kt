@@ -17,21 +17,24 @@ import kotlin.time.TimeSource
 fun initializeAppLogging() = AppSessionLog.install()
 
 private val events = """
+    room.sync_requested room.sync_result room.sync_timeout room.sync_warning room.sync_notice room.sync_rejected
     http.start http.response http.cancelled http.failure http.decode_failure exception.handled
     auth.create auth.refresh auth.reset auth.profile auth.failure room.connect room.connected room.close
     room.snapshot room.disconnected room.retry_scheduled room.reconnected room.auth_refresh
+    player.seek_input player.seek_engine player.seek_frame player.seek_resumed player.seek_superseded player.loading player.discontinuity
+    voice.signaling voice.gathering voice.peer_state voice.roster voice.rtp voice.retry
     player.state player.playing player.tracks player.failure player.lifecycle player.released player.load
     player.decoder_recovery player.retry player.subtitle voice.microphone voice.peer_ice voice.disconnect
     service.command service.start_failed service.destroyed service.task_removed report.send report.accepted
 """.trimIndent().split(Regex("\\s+")).toSet()
 private val frame = Regex("""(?:HttpDiagnostics|Http|KtorRoomRepository|MeshVoiceClient|RoomViewModel|AndroidVideoPlayer|AppObservability):\d{1,7}:0""")
-private val numeric = setOf("status", "operation", "elapsedMs", "mediaError", "attempt", "generation", "retries", "peers", "groups", "state")
-private val boolKeys = setOf("enabled","retry","value","muted")
-private val labelKeys = setOf("code","type","method","state","operation","causeType")
+private val numeric = setOf("syncId", "seekId", "positionMs", "targetPositionMs", "bufferedMs", "received", "lost", "sent", "status", "operation", "elapsedMs", "mediaError", "attempt", "generation", "retries", "peers", "groups", "state")
+private val boolKeys = setOf("connected","automatic","buffered","enabled","retry","value","muted")
+private val labelKeys = setOf("reason","status","source","code","type","method","state","operation","causeType")
 private val values = setOf("GET","POST","PATCH","DELETE","UNKNOWN","NETWORK","TRANSPORT_ERROR","IllegalStateException",
     "IllegalArgumentException","CancellationException","IOException","RuntimeException","SocketTimeoutException",
     "ERROR_CODE_DECODING_RESOURCES_RECLAIMED","ERROR_CODE_FAILED_RUNTIME_CHECK","ERROR_CODE_DECODING_FAILED",
-    "native","player","room","http","auth","voice","service","report","realtime","connected","disconnected","failed","checking","new","closed")
+    "APPLIED","UNAVAILABLE","unavailable","local","remote","NEW","CHECKING","CONNECTED","COMPLETED","DISCONNECTED","FAILED","CLOSED","GATHERING","COMPLETE","STABLE","HAVE_LOCAL_OFFER","HAVE_REMOTE_OFFER","native","player","room","http","auth","voice","service","report","realtime","connected","disconnected","failed","checking","new","closed")
 
 /** Only fixed application event names and typed fields enter session logs and crash history. */
 private fun record(message: String, severity: Severity): JsonObject? {
@@ -67,8 +70,7 @@ object AppSessionLog : LogWriter() {
     val startedMillis = started.toEpochMilliseconds()
     private val start = TimeSource.Monotonic.markNow()
     private val installed = MutableStateFlow(false)
-    private class Entry(val json: JsonObject, val previous: Entry?)
-    private val lines = MutableStateFlow(Entry(buildJsonObject { put("event","app.started") }, null))
+    private val lines = MutableStateFlow(listOf(buildJsonObject { put("event", "app.started") }))
     private var localWriters: List<LogWriter> = emptyList()
     fun install() {
         if (installed.compareAndSet(false, true)) {
@@ -79,17 +81,11 @@ object AppSessionLog : LogWriter() {
     override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
         val safe = record(message, severity) ?: return
         val json = buildJsonObject { safe.forEach { (k,v) -> put(k,v) }; put("elapsedSec",start.elapsedNow().inWholeSeconds) }
-        lines.update { Entry(json, it) }
+        lines.update { (it + json).takeLast(20000) }
         localWriters.forEach { writer -> writer.log(severity, json.toString(), "watchparty", null) }
     }
     private fun recent(limit: Int): List<JsonObject> {
-        val result = mutableListOf<JsonObject>()
-        var entry: Entry? = lines.value
-        while (entry != null && result.size < limit) {
-            result.add(entry.json)
-            entry = entry.previous
-        }
-        return result.asReversed()
+        return lines.value.takeLast(limit)
     }
     fun crashTrail(): List<String> {
         val earliest = start.elapsedNow().inWholeSeconds - 120

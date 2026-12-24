@@ -76,3 +76,11 @@ A screen or reusable component is not complete unless all relevant states are re
 - Selected
 - Pressed or active
 - Offline, where relevant
+
+## Runtime observability — core project policy
+
+Extensive, actionable runtime diagnostics are a highest-priority project requirement. Every new or changed player, synchronization, voice, authentication, and connection path must preserve an incident timeline through the existing sanitized session-log pipeline. Instrument attempts, state transitions, completion, cancellation, supersession, retries, deadlines, and recovery, including elapsed monotonic time and local operation IDs. Do not silently drop diagnostic fields at the log allowlist boundary.
+
+For seeks, record starting/target position, buffered status, source class, codec/decoder when known, engine dispatch, frame readiness versus actual rendered-frame timing, and resume. Distinguish automatic and user synchronization, log warnings where displayed with the trigger and connection/player state, and correlate request outcomes and durations. Mark measurements unsupported by an engine as unavailable; never report readiness as a measured displayed frame. Reports must include the running app version/build or web build ID.
+
+Use fixed event/reason labels and typed numeric/boolean fields. Never record media names/URLs, room/member identities, SDP, ICE addresses, tokens, credentials, microphone audio, chat, or arbitrary error text. Keep frequent statistics sampled and memory bounded. Verify retained fields and privacy with tests. Screenshots require explicit user approval. Observability failures must never interrupt playback or calls.

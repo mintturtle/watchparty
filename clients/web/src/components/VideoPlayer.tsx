@@ -1,7 +1,7 @@
 import { logHandledException } from '../data/sessionLog';
 import type { PlayerSyncBridge } from './playerSync';
 import type { MutableRefObject, ReactNode } from 'react';
-import { diagnosticEvent } from '../data/sessionLog';
+import { nextOperationId, diagnosticEvent } from '../data/sessionLog';
 import { t } from '../i18n';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import Hls from 'hls.js';
@@ -434,6 +434,15 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
     };
     const volumeChange = () => { setVolume(video.volume); setMuted(video.muted); };
     const listeners: [string, EventListener][] = [['timeupdate', update], ['durationchange', update], ['progress', update], ['canplay', canplay], ['playing', playing], ['pause', pause], ['ended', pause], ['waiting', waiting], ['error', mediaError], ['volumechange', volumeChange], ['loadedmetadata', restore], ['loadedmetadata', update], ['loadedmetadata', nativeTracks]];
+    let seekId = 0, seekAt = 0;
+    const seekInput = () => {
+      seekId = nextOperationId(); seekAt = performance.now();
+      diagnosticEvent('player.seek_phase', {seekId, phase:'engine_start', source:localFile?'local':'remote', engine:'browser', positionMs:Math.round(video.currentTime*1000), targetPositionMs:Math.round(video.currentTime*1000), buffered:Array.from({length:video.buffered.length},(_,i)=>i).some(i=>video.buffered.start(i)<=video.currentTime&&video.buffered.end(i)>=video.currentTime)});
+      if (video.requestVideoFrameCallback) { const id=seekId; video.requestVideoFrameCallback(()=>{if(active&&id===seekId)diagnosticEvent('player.seek_phase',{seekId,phase:'first_frame',elapsedMs:Math.round(performance.now()-seekAt)});}); }
+    };
+    const seekDone = () => diagnosticEvent('player.seek_phase',{seekId,phase:'engine_done',elapsedMs:Math.round(performance.now()-seekAt)});
+    const seekResumed = () => {if(seekId)diagnosticEvent('player.seek_phase',{seekId,phase:'resumed',elapsedMs:Math.round(performance.now()-seekAt)});};
+    listeners.push(['seeking',seekInput],['seeked',seekDone],['playing',seekResumed]);
     listeners.forEach(([event, listener]) => video.addEventListener(event, listener));
     let hls: Hls | null = null;
     const isHls = /\.m3u8(?:$|[?#])/i.test(url);
