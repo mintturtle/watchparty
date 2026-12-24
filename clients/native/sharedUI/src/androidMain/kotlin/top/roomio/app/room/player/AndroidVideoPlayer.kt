@@ -27,13 +27,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.audio.ChannelMixingAudioProcessor
-import androidx.media3.common.audio.ChannelMixingMatrix
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioCapabilities
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.ui.PlayerView
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.delay
@@ -59,7 +53,7 @@ internal actual fun rememberPlatformVideoPlayer(
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
-        ExoPlayer.Builder(appContext, StereoAudioRenderersFactory(appContext))
+        ExoPlayer.Builder(appContext)
             // Voice and shared video audio are concurrent room outputs. Video
             // playback must not take focus away from the room's voice audio
             // session.
@@ -170,31 +164,6 @@ internal actual fun VideoPlayerSurface(
 }
 
 private const val POSITION_POLL_MS = 500L
-
-/**
- * Normalizes multichannel media to stereo before it reaches Android's output
- * device. Emulator speaker routes advertise surround layouts that the host
- * output cannot reliably render alongside the voice mesh audio stream.
- */
-private class StereoAudioRenderersFactory(context: android.content.Context) : DefaultRenderersFactory(context) {
-    override fun buildAudioSink(
-        context: android.content.Context,
-        enableFloatOutput: Boolean,
-        enableAudioTrackPlaybackParams: Boolean,
-    ): AudioSink {
-        val downmixToStereo = ChannelMixingAudioProcessor().apply {
-            (1..6).forEach { inputChannels ->
-                putChannelMixingMatrix(ChannelMixingMatrix.createForConstantPower(inputChannels, 2))
-            }
-        }
-        return DefaultAudioSink.Builder(context)
-            .setAudioCapabilities(AudioCapabilities.getCapabilities(context))
-            .setAudioProcessors(arrayOf(downmixToStereo))
-            .setEnableFloatOutput(enableFloatOutput)
-            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .build()
-    }
-}
 
 private fun PlaybackException.canRetryDecoder(hasPlayed: Boolean): Boolean {
     if (errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED) return hasPlayed
