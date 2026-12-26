@@ -63,9 +63,8 @@ class VoiceRecoveryUiTest {
     }
 
     @Test
-    fun failedPeerRetryRemainsAccessibleInCompactLightAndDarkRtlLargeText() = runComposeUiTest {
+    fun reconnectingPeerRemainsVisibleInCompactLightAndDarkRtlLargeText() = runComposeUiTest {
         val dark = mutableStateOf(false)
-        var retries = 0
         setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(
@@ -79,22 +78,21 @@ class VoiceRecoveryUiTest {
                             state = RoomUiState(
                                 model = RoomScreenModel("Friday screening", "MOON-42", RoomRole.GUEST,
                                     "Nika", true, RoomPlaybackState.WAITING_FOR_OWNER,
-                                    listOf(RoomParticipant("Mira", RoomAvatar.COMET, voiceStatus = VoicePeerStatus.UNAVAILABLE))),
+                                    listOf(RoomParticipant("Mira", RoomAvatar.COMET, voiceStatus = VoicePeerStatus.RECONNECTING))),
                                 voiceState = VoiceConnectionState.DEGRADED,
                                 micMuted = true,
                             ),
-                            onAction = { if (it == RoomAction.RetryVoiceConnections) retries++ },
+                            onAction = {},
                             playerContent = { Box(it) },
                         )
                     }
                 }
             }
         }
-        onNodeWithText("Voice unavailable").performScrollTo().assertIsDisplayed()
-        onNodeWithText("Retry voice connections").performScrollTo().performClick()
+        onNodeWithText("Reconnecting voice").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Retry voice connections").assertDoesNotExist()
         runOnIdle { dark.value = true }
-        onNodeWithText("Voice unavailable").performScrollTo().assertIsDisplayed()
-        onNodeWithText("Retry voice connections").performScrollTo().performClick()
-        runOnIdle { assertEquals(2, retries) }
+        onNodeWithText("Reconnecting voice").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Retry voice connections").assertDoesNotExist()
     }
 }

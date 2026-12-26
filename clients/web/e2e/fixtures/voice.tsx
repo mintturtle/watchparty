@@ -10,6 +10,12 @@ document.documentElement.dataset.theme = theme;
 document.documentElement.dir = query.get('dir') || 'ltr';
 if (query.get('large')) document.documentElement.style.fontSize = '24px';
 const noop = async () => {};
+// The microphone test drives HTMLMediaElement events, so select native MP4 playback.
+const player = query.has('player') ? {
+  local: true, active: true, url: 'https://media.example.test/movie.mp4',
+  file: new File([], 'movie.mp4'), fileName: 'movie.mp4', name: 'movie.mp4',
+  busy: false, choose: noop, replaceFile: noop, replace: noop, state: noop,
+} : undefined;
 
 function VoiceFixture() {
   const [voice, setVoice] = useState<VoiceState>({
@@ -23,13 +29,13 @@ function VoiceFixture() {
     },
     error: query.get('error') || undefined,
   });
-  return <PartyScreen
+  return <PartyScreen mediaSource={player}
     party={{ id: 'VOICE-31', title: 'Friday night screening', role: 'owner', ownerName: 'Nika', ownerPresent: true,
       participants: [
         { id: 'self', name: 'Nika', avatarId: 'mint', isSelf: true, isOwner: true, isMuted: voice.muted },
         { id: 'mira', name: 'Mira', avatarId: 'sunny', isMuted: false },
         { id: 'jo', name: 'Jo', avatarId: 'berry', isMuted: true },
-      ], streamUrl: query.has('player') ? 'https://media.example.test/movie.mp4' : '',
+      ], streamUrl: player?.url ?? '',
     }}
     streamStatus={query.has('player') ? 'playing' : 'empty'} theme={theme} aborting={false}
     onToggleTheme={() => {}} onStartStream={() => {}} onSetStreamStatus={() => {}}
@@ -41,7 +47,6 @@ function VoiceFixture() {
           setVoice({ status: 'connected', muted: true, members: {} });
         } else setVoice(current => ({ ...current, muted: !current.muted, microphoneMissing: false }));
       },
-      onRetryVoice: () => { document.documentElement.dataset.retried = 'true'; },
       onResumeVoice: () => { document.documentElement.dataset.resumed = 'true'; },
       onSync: noop, syncing: false, onReport: () => {},
     }}

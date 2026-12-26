@@ -261,7 +261,7 @@ describe('v4 recovery and authorization', () => {
     expect(JSON.parse(retried[0].payload.msg).negotiationId).toMatch(/^web:/)
     client.disconnect()
   })
-  it('preserves a connected link when another link exhausts retries', async () => {
+  it('preserves a connected link when another link keeps retrying', async () => {
     vi.useFakeTimers()
     const { client, states } = await joinedPeer()
     FakePeer.peers[0].connect()
@@ -270,9 +270,9 @@ describe('v4 recovery and authorization', () => {
     await vi.advanceTimersByTimeAsync(45000)
     expect(FakePeer.peers[0].close).not.toHaveBeenCalled()
     expect(states.at(-1)?.status).toBe('degraded')
-    expect(states.at(-1)?.members.c.connection).toBe('unavailable')
+    expect(states.at(-1)?.members.c.connection).toBe('reconnecting')
     const count = FakePeer.peers.length
-    client.retryConnections(); await vi.advanceTimersByTimeAsync(1000)
+    await vi.advanceTimersByTimeAsync(11000)
     expect(FakePeer.peers.length).toBeGreaterThan(count)
     expect(FakePeer.peers[0].close).not.toHaveBeenCalled()
   })
@@ -401,14 +401,14 @@ describe('nonfatal signaling loss preserves the active call', () => {
 })
 
 
-describe('manual recovery with a single designated offerer', () => {
-  it('lets the higher member request the first offer after both automatic retry budgets are exhausted', async () => {
+describe('automatic recovery with a single designated offerer', () => {
+  it('lets the higher member request the first offer after repeated failures', async () => {
     vi.useFakeTimers()
     const { client } = await joinedPeer('b')
     const peer = [...(client as any).peers.values()][0]
     expect(peer.fence.remote).toBeUndefined()
-    peer.retries = 3; peer.exhausted = true; peer.pc.connectionState = 'failed'
-    client.retryConnections(); await vi.advanceTimersByTimeAsync(200)
+    peer.retries = 3; peer.pc.connectionState = 'failed'
+    peer.pc.onconnectionstatechange(); await vi.advanceTimersByTimeAsync(8000)
     const signals = sockets[0].sent.filter(item => item.event === 'signal').map(item => JSON.parse(item.payload.msg))
     expect(signals).toHaveLength(1)
     expect(signals[0]).toMatchObject({ requestOffer: true, peerGeneration: 2, targetPeerGeneration: 0, generation: 'g1', targetGeneration: 'g2' })
@@ -421,12 +421,12 @@ describe('manual recovery with a single designated offerer', () => {
     const { client } = await joinedPeer()
     await vi.advanceTimersByTimeAsync(200)
     const original = [...(client as any).peers.values()][0]
-    original.retries = 3; original.exhausted = true; original.pc.connectionState = 'failed'
+    original.retries = 3; original.pc.connectionState = 'failed'
     const request = { negotiationId: 'user-request-2', generation: 'g2', targetGeneration: 'g1', peerGeneration: 2, targetPeerGeneration: 0, requestOffer: true }
     sockets[0].deliver('signal', { from: 'b', msg: JSON.stringify(request) }); await vi.advanceTimersByTimeAsync(200)
     expect(FakePeer.peers).toHaveLength(2)
     const replacement = [...(client as any).peers.values()][0]
-    expect(replacement.retries).toBe(0)
+    expect(replacement.retries).toBe(3)
     sockets[0].deliver('signal', { from: 'b', msg: JSON.stringify(request) })
     sockets[0].deliver('signal', { from: 'b', msg: JSON.stringify({ ...request, negotiationId: 'same-epoch-new-id' }) }); await vi.advanceTimersByTimeAsync(200)
     expect(FakePeer.peers).toHaveLength(2)
@@ -443,7 +443,7 @@ describe('manual recovery with a single designated offerer', () => {
 })
 
 
-it('recovers both exhausted mesh owners through a user request and exactly one designated offer', async () => {
+it('recovers both mesh owners through automatic repair and exactly one designated offer', async () => {
   vi.useFakeTimers(); FakePeer.peers = []; FakePeer.autoConnect = true
   vi.stubGlobal('RTCPeerConnection', FakePeer)
   vi.stubGlobal('Audio', class { autoplay = false; muted = true; srcObject = null; play = async () => {}; pause() {} })
@@ -454,7 +454,7 @@ it('recovers both exhausted mesh owners through a user request and exactly one d
   await Promise.all(joins); await vi.advanceTimersByTimeAsync(200)
   for (const client of [lower.client, higher.client]) {
     const peer = [...(client as any).peers.values()][0] as any
-    peer.retries = 3; peer.exhausted = true; peer.pc.connectionState = 'failed'
+    peer.retries = 3; peer.pc.connectionState = 'failed'
     expect(peer.fence.remote).toBeUndefined()
   }
   for (let index = 0; index < 2; index++) sockets[index].acknowledger = (event, payload, ack) => {
@@ -462,7 +462,7 @@ it('recovers both exhausted mesh owners through a user request and exactly one d
     if (event === 'signal') sockets[1 - index].deliver('signal', { from: index === 0 ? 'a' : 'b', msg: payload.msg })
   }
   const previousOffers = sockets[0].sent.filter(item => item.event === 'signal' && JSON.parse(item.payload.msg).sdp?.type === 'offer').length
-  higher.client.retryConnections(); await vi.advanceTimersByTimeAsync(1000)
+  FakePeer.peers[1].onconnectionstatechange?.(); await vi.advanceTimersByTimeAsync(9000)
   expect(lower.states.at(-1)?.status).toBe('connected')
   expect(higher.states.at(-1)?.status).toBe('connected')
   const control = sockets[1].sent.find(item => item.event === 'signal' && JSON.parse(item.payload.msg).requestOffer)
@@ -678,7 +678,7 @@ describe('expired signaling authorization recovery (H + G)', () => {
     expect(context.states.at(-1)).toMatchObject({ status: 'connected', error: undefined, members: { b: { connection: 'connected' } } })
   })
 
-  it('serializes simultaneous expiry failures and manual Retry, and suppresses peer timers while paused', async () => {
+  it('serializes simultaneous expiry failures and online events, and suppresses peer timers while paused', async () => {
     vi.useFakeTimers()
     const context = await joinedPeer()
     let resolve!: (value: string) => void
@@ -686,7 +686,7 @@ describe('expired signaling authorization recovery (H + G)', () => {
     await expire(context)
     sockets[0].acknowledger = (_, __, ack) => ack(null, { code: 'SESSION_EXPIRED' })
     await expect(context.client.setMuted(false)).rejects.toThrow('SESSION_EXPIRED')
-    context.client.retryConnections(); context.client.retryConnections()
+    ;(context.client as any).online(); (context.client as any).online()
     const count = FakePeer.peers.length
     await vi.advanceTimersByTimeAsync(12000)
     expect(token).toHaveBeenCalledTimes(1)
@@ -698,12 +698,11 @@ describe('expired signaling authorization recovery (H + G)', () => {
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1)
   })
 
-  it('makes Retry recover a paused connected socket even without a disconnect event', async () => {
+  it('automatically recovers a paused connected socket even without a disconnect event', async () => {
     vi.useFakeTimers()
     const context = await joinedPeer()
-    ;(context.client as any).authPaused = true
+    ;(context.client as any).pauseAuthorization()
     const token = vi.fn().mockResolvedValue('fresh'); (context.client as any).options.token = token
-    context.client.retryConnections()
     await vi.advanceTimersByTimeAsync(1000)
     expect(token).toHaveBeenCalledExactlyOnceWith(true)
     sockets[1].deliver('voice.roster', roster()); await vi.advanceTimersByTimeAsync(200)
@@ -744,18 +743,35 @@ describe('expired signaling authorization recovery (H + G)', () => {
     expect(sockets[1].sent.filter(item => item.event === 'signal').every(item => item.payload.to === 'c')).toBe(true)
   })
 
-  it('ends failed recovery with actionable state and lets manual Retry start a fresh bounded operation', async () => {
+  it('stops automatic recovery when room membership is revoked', async () => {
     vi.useFakeTimers()
     const context = await joinedPeer()
     await expire(context)
+    context.request.mockRejectedValue(Object.assign(new Error('Removed'), { code: 'NOT_A_MEMBER' }))
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(context.request).toHaveBeenCalledTimes(2)
+    expect(context.states.at(-1)?.status).toBe('error')
+    expect(context.track.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('continues signaling recovery at 30 seconds and wakes immediately on network return', async () => {
+    vi.useFakeTimers()
+    const network = new EventTarget()
+    vi.stubGlobal('addEventListener', network.addEventListener.bind(network))
+    vi.stubGlobal('removeEventListener', network.removeEventListener.bind(network))
+    const context = await joinedPeer()
+    ;(context.client as any).pauseAuthorization()
     context.request.mockRejectedValue(Object.assign(new Error('Unavailable'), { code: 'AUTH_UNAVAILABLE' }))
-    await vi.advanceTimersByTimeAsync(60000)
-    expect(context.request).toHaveBeenCalledTimes(7) // Initial join + six bounded resumes.
-    expect(context.states.at(-1)).toMatchObject({ status: 'degraded', error: 'Voice signaling is unavailable. Retry voice connections.', members: { b: { connection: 'unavailable' } } })
-    await vi.advanceTimersByTimeAsync(300000)
-    expect(context.request).toHaveBeenCalledTimes(7)
+    for (const [index, delay] of [1000, 2000, 4000, 8000, 15000, 30000, 30000].entries()) {
+      await vi.advanceTimersByTimeAsync(delay - 1)
+      expect(context.request).toHaveBeenCalledTimes(index + 1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(context.request).toHaveBeenCalledTimes(index + 2)
+    }
+    expect(context.states.at(-1)?.status).toBe('reconnecting')
     context.request.mockResolvedValue(descriptor)
-    context.client.retryConnections(); await vi.advanceTimersByTimeAsync(1000)
+    network.dispatchEvent(new Event('online'))
+    await flush()
     sockets[1].deliver('voice.roster', roster()); await vi.advanceTimersByTimeAsync(200)
     FakePeer.peers.at(-1)!.connect()
     expect(context.states.at(-1)?.status).toBe('connected')
@@ -793,7 +809,7 @@ describe('expired signaling authorization recovery (H + G)', () => {
   })
 
 
-  it('bounds repeated authorization rejections even when fresh admission keeps succeeding', async () => {
+  it('backs off repeated authorization rejections even when fresh admission keeps succeeding', async () => {
     vi.useFakeTimers()
     const context = await joinedPeer()
     await expire(context)
@@ -802,11 +818,10 @@ describe('expired signaling authorization recovery (H + G)', () => {
       expect(sockets).toHaveLength(index + 1)
       sockets[index].acknowledger = (event, _, ack) => event === 'voice.mute' ? ack(null, { code: 'SESSION_EXPIRED' }) : ok(event, ack)
       sockets[index].deliver('voice.roster', roster())
-      await vi.advanceTimersByTimeAsync(Math.min(1000 * 2 ** index, 15000))
+      await vi.advanceTimersByTimeAsync([0, 2000, 4000, 8000, 15000, 30000, 30000][index])
     }
-    await vi.advanceTimersByTimeAsync(60000)
-    expect(sockets).toHaveLength(7)
-    expect(context.states.at(-1)).toMatchObject({ status: 'degraded', error: 'Voice signaling is unavailable. Retry voice connections.' })
+    expect(sockets).toHaveLength(8)
+    expect(context.states.at(-1)?.status).toBe('reconnecting')
     expect(context.track.enabled).toBe(false)
   })
 
@@ -832,14 +847,14 @@ describe('expired signaling authorization recovery (H + G)', () => {
     expect(context.states.at(-1)?.status).toBe('connected')
   })
 
-  it('bounds a token provider that never settles and ignores late renewal after exhaustion', async () => {
+  it('bounds a token provider that never settles and ignores late renewal after timeout', async () => {
     vi.useFakeTimers()
     const context = await joinedPeer()
     const pending: ((value: string) => void)[] = []
     const token = vi.fn(() => new Promise<string>(resolve => pending.push(resolve))); (context.client as any).options.token = token
     await expire(context); await vi.advanceTimersByTimeAsync(250000)
     expect(token).toHaveBeenCalledTimes(6)
-    expect(context.states.at(-1)).toMatchObject({ status: 'degraded', error: 'Voice signaling is unavailable. Retry voice connections.' })
+    expect(context.states.at(-1)?.status).toBe('reconnecting')
     pending.forEach(resolve => resolve('late-token')); await flush()
     expect(context.request).toHaveBeenCalledTimes(1)
     expect(sockets).toHaveLength(1)

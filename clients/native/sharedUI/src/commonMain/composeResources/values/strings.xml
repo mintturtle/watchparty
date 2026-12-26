@@ -199,14 +199,13 @@
     <string name="reset_guest_identity">Reset guest identity</string>
     <string name="reset_guest_identity_description">This creates a new guest identity. You will lose ownership of rooms created with the previous identity. Your name and preferences are kept.</string>
     <string name="guest_identity_reset">Guest identity reset. Try creating or joining the party again.</string>
-    <string name="voice_degraded">Some voice connections need attention</string>
+    <string name="voice_degraded">Reconnecting voice…</string>
     <string name="voice_reconnecting">Reconnecting voice signaling</string>
-    <string name="voice_retry_connections">Retry voice connections</string>
     <string name="voice_peer_connecting">Connecting voice</string>
     <string name="voice_peer_reconnecting">Reconnecting voice</string>
     <string name="voice_peer_unavailable">Voice unavailable</string>
     <string name="voice_service_failed">Microphone service could not start. Keep the app open and retry joining voice.</string>
-    <string name="voice_audio_device_failed">Audio device interrupted. Check your headset or microphone and retry voice connections.</string>
+    <string name="voice_audio_device_failed">Audio device interrupted. Check your headset or microphone.</string>
     <string name="report_bug">Report a bug</string>
     <string name="bug_report_description">What went wrong?</string>
     <string name="bug_report_send">Send</string>

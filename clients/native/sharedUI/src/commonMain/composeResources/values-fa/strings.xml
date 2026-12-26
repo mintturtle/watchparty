@@ -199,14 +199,13 @@
   <string name="reset_guest_identity">بازنشانی هویت مهمان</string>
   <string name="reset_guest_identity_description">هویت مهمان تازه‌ای ساخته می‌شود. مالکیت دورهمی‌هایی که با هویت قبلی ساخته‌اید را از دست می‌دهید. نام و تنظیمات شما حفظ می‌شوند.</string>
   <string name="guest_identity_reset">هویت مهمان بازنشانی شد. دوباره دورهمی بسازید یا وارد شوید.</string>
-  <string name="voice_degraded">صدای بعضی از دوستات وصل نیست</string>
+  <string name="voice_degraded">در حال اتصال دوباره صوتی…</string>
   <string name="voice_reconnecting">در حال اتصال دوباره به سرویس صوتی</string>
-  <string name="voice_retry_connections">تلاش دوباره برای اتصال صوتی</string>
   <string name="voice_peer_connecting">در حال اتصال صوتی</string>
   <string name="voice_peer_reconnecting">در حال اتصال دوباره صوتی</string>
   <string name="voice_peer_unavailable">صدا در دسترس نیست</string>
   <string name="voice_service_failed">سرویس میکروفون شروع نشد. برنامه رو باز نگه دار و دوباره وارد گپ صوتی شو.</string>
-  <string name="voice_audio_device_failed">دستگاه صوتی قطع شد. هدفون یا میکروفون را بررسی کنید و اتصال صوتی را دوباره امتحان کنید.</string>
+  <string name="voice_audio_device_failed">دستگاه صوتی قطع شد. هدفون یا میکروفون را بررسی کنید.</string>
   <string name="report_bug">گزارش اشکال</string>
   <string name="bug_report_description">چه مشکلی پیش آمد؟</string>
   <string name="bug_report_send">ارسال</string>

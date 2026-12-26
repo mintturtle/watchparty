@@ -22,13 +22,13 @@ private val events = """
     auth.create auth.refresh auth.reset auth.profile auth.failure room.connect room.connected room.close
     room.snapshot room.disconnected room.retry_scheduled room.reconnected room.auth_refresh
     player.seek_input player.seek_engine player.seek_frame player.seek_resumed player.seek_superseded player.loading player.discontinuity
-    voice.signaling voice.gathering voice.peer_state voice.roster voice.rtp voice.retry
+    voice.signaling voice.gathering voice.peer_state voice.roster voice.rtp voice.retry voice.signaling_retry
     player.state player.playing player.tracks player.failure player.lifecycle player.released player.load
     player.decoder_recovery player.retry player.subtitle voice.microphone voice.peer_ice voice.disconnect
     service.command service.start_failed service.destroyed service.task_removed report.send report.accepted
 """.trimIndent().split(Regex("\\s+")).toSet()
 private val frame = Regex("""(?:HttpDiagnostics|Http|KtorRoomRepository|MeshVoiceClient|RoomViewModel|AndroidVideoPlayer|AppObservability):\d{1,7}:0""")
-private val numeric = setOf("syncId", "seekId", "positionMs", "targetPositionMs", "bufferedMs", "received", "lost", "sent", "status", "operation", "elapsedMs", "mediaError", "attempt", "generation", "retries", "peers", "groups", "state")
+private val numeric = setOf("delayMs", "syncId", "seekId", "positionMs", "targetPositionMs", "bufferedMs", "received", "lost", "sent", "status", "operation", "elapsedMs", "mediaError", "attempt", "generation", "retries", "peers", "groups", "state")
 private val boolKeys = setOf("connected","automatic","buffered","enabled","retry","value","muted")
 private val labelKeys = setOf("reason","status","source","code","type","method","state","operation","causeType")
 private val values = setOf("GET","POST","PATCH","DELETE","UNKNOWN","NETWORK","TRANSPORT_ERROR","IllegalStateException",

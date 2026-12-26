@@ -28,13 +28,10 @@ for (const variant of [
 
     url.delete('status');
     await page.goto(`/e2e/voice.html?${url}`);
-    await expect(page.getByRole('heading', { name: 'Some voice connections need attention' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Reconnecting voice…' })).toBeVisible();
     await expect(page.locator('.participant:visible').filter({ hasText: 'Mira' })).toContainText('Reconnecting voice');
     await expect(page.locator('.participant:visible').filter({ hasText: 'Jo' })).toContainText('Voice unavailable');
-    const retry = page.getByRole('button', { name: 'Retry voice connections' });
-    await expect(retry).toHaveClass(/md-button--outlined/);
-    await retry.focus(); await page.keyboard.press('Enter');
-    await expect(page.locator('html')).toHaveAttribute('data-retried', 'true');
+    await expect(page.getByRole('button', { name: 'Retry voice connections' })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const screenshot = testInfo.outputPath('voice-state.png');
     await page.screenshot({ fullPage: true, path: screenshot });
@@ -71,7 +68,7 @@ test('joining, reconnecting, failed join and unavailable peers follow Android st
   await expect(page.getByText('You can listen.', { exact: false })).toHaveCount(0);
 
   await page.goto('/e2e/voice.html?status=connected&unavailable=1');
-  await expect(page.getByRole('button', { name: 'Retry voice connections' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry voice connections' })).toHaveCount(0);
 });
 
 test('autoplay recovery remains available without duplicate voice cards', async ({ page }) => {

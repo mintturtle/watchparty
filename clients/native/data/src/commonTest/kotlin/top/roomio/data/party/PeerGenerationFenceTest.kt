@@ -4,7 +4,6 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 class PeerGenerationFenceTest {
     @Test
@@ -31,10 +30,10 @@ class PeerGenerationFenceTest {
     }
 
     @Test
-    fun freshRemoteOfferRecoversExhaustedResponderAndDuplicateDoesNotReplaceAgain() {
+    fun freshRemoteOfferRecoversDisconnectedResponderAndDuplicateDoesNotReplaceAgain() {
         val links = MeshLinkStateMachine()
         links.opened("peer", "voice", 4, 3)
-        assertNull(links.retry("peer", 4))
+        assertEquals(4, links.retry("peer", 4))
         var current = PeerGenerationFence(4)
         assertTrue(current.acceptOffer(9, 0))
         var replacements = 0
@@ -53,13 +52,13 @@ class PeerGenerationFenceTest {
     }
 
     @Test
-    fun explicitAnswererRequestRecoversExhaustedInitialPairOnlyOnceAndPreservesHealthyLinks() {
+    fun explicitAnswererRequestRecoversDisconnectedInitialPairOnlyOnceAndPreservesHealthyLinks() {
         val links = MeshLinkStateMachine()
         links.opened("broken", "voice", 4, 3)
-        assertNull(links.retry("broken", 4))
+        assertEquals(4, links.retry("broken", 4))
         links.opened("healthy", "voice", 7, 0)
         links.connected("healthy", 7)
-        // The answerer has also exhausted retries and starts epoch 5; it never
+        // The answerer  starts epoch 5; it never
         // received an SDP and therefore cannot name the offerer's epoch.
         assertTrue(links.acceptOfferRequest("broken", "voice", 5, 0, null))
         links.opened("broken", "voice", 5, 0) // exactly one replacement/offer

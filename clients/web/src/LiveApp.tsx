@@ -261,7 +261,7 @@ export default function LiveApp() {
         send: async (messageId, text) => (await request<{ message: ChatMessage }>(`/v1/rooms/${roomId}/chat/messages`, { messageId, text })).message,
         loadEarlier: async () => { if (!realtime.current) throw new ApiError('NETWORK'); await realtime.current.loadEarlierChat(); },
         refresh: async () => { if (!realtime.current) throw new ApiError('NETWORK'); await realtime.current.recover(); },
-      }, voice: voiceState, onToggleVoice: toggleVoice, onRetryVoice: () => voice.current?.retryConnections(), onResumeVoice: () => { void voice.current?.resumeAudio().catch(e => { logHandledException("LiveApp.LiveApp.13", e); return notify(e.message); }); }, onSync: groupSync.openSync, syncing:groupSync.busy, syncTarget, groupSync, onReport: (positionMs, playing) => { playback.current = {positionMs,playing}; realtime.current?.report(positionMs, playing); } }} /></>}
+      }, voice: voiceState, onToggleVoice: toggleVoice, onResumeVoice: () => { void voice.current?.resumeAudio().catch(e => { logHandledException("LiveApp.LiveApp.13", e); return notify(e.message); }); }, onSync: groupSync.openSync, syncing:groupSync.busy, syncTarget, groupSync, onReport: (positionMs, playing) => { playback.current = {positionMs,playing}; realtime.current?.report(positionMs, playing); } }} /></>}
     </>}
     <Snackbar message={snackbar?.message || ''} onDismiss={() => setSnackbar(null)} action={snackbar?.partyCode ? { label: t("Return to party"), disabled: joinStatus === 'loading', onClick: () => { void enterRoom(`/v1/rooms/${encodeURIComponent(snackbar.partyCode!)}/join`); } } : undefined} />
   </div>;

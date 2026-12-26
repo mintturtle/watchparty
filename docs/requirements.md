@@ -51,6 +51,11 @@ Confirmed last-room shortcut (2026-11-11):
 2. Returning opens the existing room preview and normal join flow without retyping the code. The backend determines availability and restores the original owner's permissions; the shortcut does not bypass admission rules.
 3. Keep the shortcut after leaving a room that remains open. Hide it when no room has been saved or the saved room is confirmed ended/unavailable. Temporary network/service failures retain it and offer retry through the normal preview flow.
 
+Confirmed automatic voice recovery (2026-12-26)
+1. During a joined call, retry temporary signaling and participant failures after 1, 2, 4, 8, 15, then 30 seconds between attempts. Continue at 30 seconds and wake pending retries when connectivity returns.
+2. Show reconnecting status beside affected participants. Keep healthy audio and movie playback running. Remove the manual voice retry action.
+3. Stop when leaving voice or when a permanent failure requires intervention. Initial joining and microphone access remain explicit.
+
 Confirmed Android voice routing (2026-11-11):
 1. Voice uses the loudspeaker by default from joining voice, including before movie playback. Prefer connected headphones or a Bluetooth communication device when available, and respond to device connection/removal.
 2. Starting or pausing a movie preserves the voice output choice. Voice and movie play concurrently with separate call and media volume controls. Release voice routing settings when the voice session ends.

@@ -517,7 +517,6 @@ private fun RoomScreenContent(
                     micMuted = state.micMuted,
                     voiceState = state.voiceState,
                     voiceFailureCode = state.voiceFailureCode,
-                    onRetryVoice = { onAction(RoomAction.RetryVoiceConnections) },
                     videoUrl = state.videoUrl,
                     streamActive = state.streamActive || state.hasPlayer,
                     localFileName = if(state.localSource)state.selectedFileName.ifEmpty { state.sharedFileName } else null,
@@ -1797,7 +1796,6 @@ private fun RoomSupportPanel(
     micMuted: Boolean,
     voiceState: VoiceConnectionState,
     voiceFailureCode: String?,
-    onRetryVoice: () -> Unit,
     videoUrl: String,
     streamActive: Boolean,
     isOwner: Boolean,
@@ -1818,11 +1816,6 @@ private fun RoomSupportPanel(
             ParticipantSection(participants, micMuted, expandedRoom)
             HorizontalDivider(color = DividerDefaults.color)
             VoicePanel(voiceState, voiceFailureCode, micMuted, onJoinVoice, onToggleMic)
-            if (voiceState == VoiceConnectionState.DEGRADED || participants.any { it.voiceStatus == VoicePeerStatus.UNAVAILABLE }) {
-                OutlinedButton(onClick = onRetryVoice, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(Res.string.voice_retry_connections))
-                }
-            }
             if (voiceFailureCode == "VOICE_SERVICE_UNAVAILABLE" || voiceFailureCode == "VOICE_AUDIO_DEVICE_FAILED") {
                 Text(stringResource(if (voiceFailureCode == "VOICE_SERVICE_UNAVAILABLE") Res.string.voice_service_failed else Res.string.voice_audio_device_failed),
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)

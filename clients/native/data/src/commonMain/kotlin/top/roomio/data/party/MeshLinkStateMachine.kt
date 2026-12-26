@@ -3,7 +3,7 @@ package top.roomio.data.party
 import top.roomio.domain.party.VoicePeerStatus
 
 /** Platform-neutral link policy. Its caller serializes commands; epochs fence native callbacks. */
-internal class MeshLinkStateMachine(private val maxRetries: Int = 3) {
+internal class MeshLinkStateMachine {
     private data class Link(val generation: String, val epoch: Long, var attempt: Int, var status: VoicePeerStatus, var lastOfferRequest: Long = 0)
     private val links = linkedMapOf<String, Link>()
 
@@ -27,15 +27,14 @@ internal class MeshLinkStateMachine(private val maxRetries: Int = 3) {
         links[id]?.takeIf { it.epoch == epoch }?.status = VoicePeerStatus.RECONNECTING
     }
 
-    /** One retry decision per epoch. Exhaustion never disposes other links. */
+    /** Only the current failed link may advance its retry count. */
     fun retry(id: String, epoch: Long): Int? {
         val link = links[id]?.takeIf { it.epoch == epoch } ?: return null
         if (link.status == VoicePeerStatus.CONNECTED) return null
-        if (link.attempt >= maxRetries) { link.status = VoicePeerStatus.UNAVAILABLE; return null }
         return link.attempt + 1
     }
 
-    /** Explicit retry replaces one failed pair, including an asymmetric remote failure. */
+    /** An offer request replaces one failed pair, including an asymmetric remote failure. */
     fun acceptOfferRequest(id: String, generation: String, senderEpoch: Long, targetEpoch: Long, remoteEpoch: Long?): Boolean {
         val link = links[id]?.takeIf { it.generation == generation } ?: return false
         if (senderEpoch <= 0 || senderEpoch <= link.lastOfferRequest ||
@@ -47,11 +46,19 @@ internal class MeshLinkStateMachine(private val maxRetries: Int = 3) {
         // A newer remote epoch proves that the other half of this pair was
         // replaced, even while our ICE callback still reports connected.
         if (link.status == VoicePeerStatus.CONNECTED && (remoteEpoch == null || senderEpoch <= remoteEpoch)) return false
-        link.attempt = 0
         link.status = VoicePeerStatus.RECONNECTING
         return true
     }
 
     fun remove(id: String) { links.remove(id) }
     fun snapshot(): Map<String, VoicePeerStatus> = links.mapValues { it.value.status }
+}
+
+internal fun voiceRetryDelayMs(attempt: Int): Long = when (attempt) {
+    0 -> 1_000L
+    1 -> 2_000L
+    2 -> 4_000L
+    3 -> 8_000L
+    4 -> 15_000L
+    else -> 30_000L
 }

@@ -4,6 +4,11 @@ import top.roomio.data.diagnostics.logHandledException
 import top.roomio.data.diagnostics.loggedRunCatching
 
 import android.Manifest
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.SystemClock
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -142,6 +147,7 @@ private class PeerState(
     val pendingIce: ArrayDeque<Pair<Long, IceCandidate>> = ArrayDeque(),
     var remoteDescriptionSet: Boolean = false,
     var retries: Int = 0,
+    var retryPending: Boolean = false,
     @Volatile var connected: Boolean = false,
     @Volatile var iceState: PeerConnection.IceConnectionState = PeerConnection.IceConnectionState.NEW,
     val energyDelta: AudioEnergyDelta = AudioEnergyDelta(),
@@ -199,6 +205,21 @@ private class MeshVoiceSession(
     private var audioDevice: AudioDeviceModule? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val audioRoute = VoiceAudioRoute(audioManager)
+    private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val recoverySequence = java.util.concurrent.atomic.AtomicLong()
+    private val networkRestored = Channel<Unit>(Channel.RENDEZVOUS)
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            if (closed || network != connectivity.activeNetwork) return
+            networkRestored.trySend(Unit)
+            scope.launch { eventMutex.withLock {
+                if (closed || !rosterReady) return@withLock
+                peers.values.filter { !it.connected }.toList().forEach { peer ->
+                    scheduleRetry(peer.member.membershipId, peer, immediate = true)
+                }
+            } }
+        }
+    }
     private val routeCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(devices: Array<out AudioDeviceInfo>) = routeChanged()
         override fun onAudioDevicesRemoved(devices: Array<out AudioDeviceInfo>) = routeChanged()
@@ -225,6 +246,11 @@ private class MeshVoiceSession(
             logHandledException("MeshVoiceClient.catch2", error)
             engine.close()
             throw error
+        }
+        loggedRunCatching("MeshVoiceClient.networkWatch") {
+            connectivity.registerNetworkCallback(NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED).build(), networkCallback)
         }
         scope.launch { receiveEvents() }
         scope.launch { refreshCredentials() }
@@ -295,7 +321,7 @@ private class MeshVoiceSession(
                                 send = { receiveSignal(event.payload) },
                                 rejected = { error ->
                                     if (error is PartyException && error.code in PERMANENT_VOICE_ERRORS) throw error
-                                    peers[peer.member.membershipId]?.let { scheduleRetry(peer.member.membershipId, it, RETRY_DELAY_MS) }
+                                    peers[peer.member.membershipId]?.let { scheduleRetry(peer.member.membershipId, it) }
                                 },
                             )
                         }
@@ -334,8 +360,12 @@ private class MeshVoiceSession(
     }
 
     private suspend fun reconnectSignaling(attempt: Int) {
-        val backoff = (RECONNECT_BASE_MS * (1L shl attempt.coerceAtMost(6))).coerceAtMost(RECONNECT_MAX_MS)
-        delay(backoff)
+        val started = SystemClock.elapsedRealtime()
+        val operation = recoverySequence.incrementAndGet()
+        voiceLog.i("voice.signaling_retry operation=$operation retries=$attempt delayMs=${voiceRetryDelayMs(attempt)}")
+        withTimeoutOrNull(voiceRetryDelayMs(attempt)) { networkRestored.receive() }
+        voiceLog.i("voice.signaling_retry operation=$operation retries=$attempt elapsedMs=${SystemClock.elapsedRealtime() - started}")
+
         sessions.refresh()
         val dto = try {
             http.post("${backend.baseUrl}/v1/rooms/${descriptor.roomId}/voice/config") {
@@ -425,7 +455,12 @@ private class MeshVoiceSession(
         initialRoster.complete(Unit)
         publishConnectedWhenMeshReady()
         // A mute ACK broadcasts another roster. Replay only after join/resume.
-        if (firstRoster) scope.launch { applyMuteIntent() }
+        if (firstRoster) {
+            peers.forEach { (id, peer) ->
+                if (!peer.connected && retryJobs[id] == null) scheduleRetry(id, peer, immediate = true)
+            }
+            scope.launch { applyMuteIntent() }
+        }
     }
 
     private fun createPeer(member: VoiceMember, retries: Int = 0) {
@@ -445,6 +480,7 @@ private class MeshVoiceSession(
                     when (stateValue) {
                         PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> {
                             observed.connected = true
+                            observed.retryPending = false
                             observed.retries = 0
                             linkState.connected(member.membershipId, observed.localPeerGeneration)
                             retryJobs.remove(member.membershipId)?.cancel()
@@ -453,12 +489,12 @@ private class MeshVoiceSession(
                         PeerConnection.IceConnectionState.FAILED, PeerConnection.IceConnectionState.CLOSED -> {
                             observed.connected = false
                             linkState.disconnected(member.membershipId, observed.localPeerGeneration)
-                            scheduleRetry(member.membershipId, observed, 0L)
+                            scheduleRetry(member.membershipId, observed)
                         }
                         PeerConnection.IceConnectionState.DISCONNECTED -> {
                             observed.connected = false
                             linkState.disconnected(member.membershipId, observed.localPeerGeneration)
-                            scheduleRetry(member.membershipId, observed, DISCONNECTED_GRACE_MS)
+                            scheduleRetry(member.membershipId, observed)
                         }
                         else -> Unit
                     }
@@ -477,7 +513,7 @@ private class MeshVoiceSession(
                             send = { sendSignal(member, ice = candidate) },
                             rejected = { error ->
                                 voiceLog.w("Voice ICE acknowledgement rejected: ${(error as? PartyException)?.code ?: "TRANSPORT_ERROR"}")
-                                if (!observed.connected) scheduleRetry(member.membershipId, observed, RETRY_DELAY_MS)
+                                if (!observed.connected) scheduleRetry(member.membershipId, observed)
                             },
                         )
                     }
@@ -511,7 +547,7 @@ private class MeshVoiceSession(
         if (descriptor.membershipId < member.membershipId) scope.launch { eventMutex.withLock {
             if (!closed && peers[member.membershipId] === peerState) negotiateOffer(member.membershipId)
         } }
-        scheduleRetry(member.membershipId, peerState, 10_000L)
+        scheduleRetry(member.membershipId, peerState, negotiating = true)
     }
 
     private fun rtcConfiguration(): PeerConnection.RTCConfiguration {
@@ -538,7 +574,7 @@ private class MeshVoiceSession(
         } catch (error: Throwable) {
             logHandledException("MeshVoiceClient.catch9", error)
             currentCoroutineContext().ensureActive()
-            peers[id]?.let { scheduleRetry(id, it, RETRY_DELAY_MS) }
+            peers[id]?.let { scheduleRetry(id, it) }
         }
     }
 
@@ -575,7 +611,7 @@ private class MeshVoiceSession(
                     peers.remove(from)
                     old.peer.close()
                     old.peer.dispose()
-                    createPeer(old.member, retries = 0)
+                    createPeer(old.member, retries = old.retries)
                     state = peers.getValue(from)
                     state.generationFence
                 }) return
@@ -658,13 +694,25 @@ private class MeshVoiceSession(
         acknowledged("signal", payload)
     }
 
-    private fun scheduleRetry(id: String, observed: PeerState, waitMs: Long) {
-        if (retryJobs[id]?.isActive == true || observed.connected) return
+    private fun scheduleRetry(id: String, observed: PeerState, negotiating: Boolean = false, immediate: Boolean = false) {
+        if (observed.connected || closed || peers[id] !== observed) return
+        if (!immediate && observed.retryPending) return
+        retryJobs.remove(id)?.cancel()
+        observed.retryPending = !negotiating
+        val started = SystemClock.elapsedRealtime()
+        val waitMs = if (immediate) 0L else voiceRetryDelayMs(observed.retries)
+        val operation = recoverySequence.incrementAndGet()
+        voiceLog.i("voice.retry operation=$operation generation=${observed.localPeerGeneration} retries=${observed.retries} delayMs=$waitMs")
         retryJobs[id] = scope.launch {
-            delay(waitMs + kotlin.random.Random.nextLong(50L, 250L))
+            if (negotiating) delay(10_000L)
+            delay(waitMs)
             eventMutex.withLock {
+                if (retryJobs[id] !== currentCoroutineContext()[Job]) return@withLock
                 retryJobs.remove(id)
-                if (!closed && peers[id] === observed && !observed.connected) retryPeer(id, true)
+                observed.retryPending = false
+                if (closed || !rosterReady || peers[id] !== observed || observed.connected) return@withLock
+                voiceLog.i("voice.retry operation=$operation generation=${observed.localPeerGeneration} retries=${observed.retries} elapsedMs=${SystemClock.elapsedRealtime() - started}")
+                retryPeer(id, true)
             }
         }
     }
@@ -672,29 +720,16 @@ private class MeshVoiceSession(
     private suspend fun retryPeer(id: String, notifyRemote: Boolean) {
         val state = peers[id] ?: return
         linkState.disconnected(id, state.localPeerGeneration)
-        val nextAttempt = linkState.retry(id, state.localPeerGeneration) ?: run { publishStatus(); return }
+        val nextAttempt = linkState.retry(id, state.localPeerGeneration) ?: return
         val member = memberStates[id] ?: return
-        if (notifyRemote) loggedRunCatching("MeshVoiceClient.run14") { sendSignal(member, restart = true) }
         retryJobs.remove(id)?.cancel()
         peers.remove(id)
         state.peer.close(); state.peer.dispose()
         createPeer(member, retries = nextAttempt)
         publishStatus()
-    }
-
-    override fun retryFailedConnections() {
-        scope.launch { eventMutex.withLock {
-            peers.values.filter { !it.connected }.toList().forEach { observed ->
-                val id = observed.member.membershipId
-                if (!rosterReady || closed) return@forEach
-                // Fresh requester epochs fence repeated manual retries even if
-                // the initial negotiation never learned its offerer's epoch.
-                replaceFailedPeer(id, observed)
-                if (descriptor.membershipId > id) loggedRunCatching("MeshVoiceClient.run15") {
-                    sendSignal(observed.member, requestOffer = true)
-                }.onFailure { voiceLog.w("Voice offer request rejected") }
-            }
-        } }
+        if (notifyRemote && descriptor.membershipId > id) loggedRunCatching("MeshVoiceClient.run15") {
+            sendSignal(member, requestOffer = true)
+        }.onFailure { voiceLog.w("Voice offer request rejected") }
     }
 
     private fun replaceFailedPeer(id: String, observed: PeerState, remoteReplaced: Boolean = false) {
@@ -703,7 +738,7 @@ private class MeshVoiceSession(
         peers.remove(id)
         observed.peer.close()
         observed.peer.dispose()
-        createPeer(observed.member, retries = 0)
+        createPeer(observed.member, retries = observed.retries)
         publishStatus()
     }
 
@@ -896,6 +931,7 @@ private class MeshVoiceSession(
             if (activityTracker.clearAll()) output.trySend(VoiceEvent.SpeakersChanged(emptySet()))
         }
         scope.cancel()
+        loggedRunCatching("MeshVoiceClient.networkStop") { connectivity.unregisterNetworkCallback(networkCallback) }
         audioManager.unregisterAudioDeviceCallback(routeCallback)
         eventMutex.withLock {
             try {
@@ -919,7 +955,7 @@ private class MeshVoiceSession(
     private suspend fun fail(reason: String) {
         if (closed) return
         ready.completeExceptionally(PartyException("VOICE_CONNECTION_FAILED", reason))
-        output.trySend(VoiceEvent.Failed(reason))
+        output.close(PartyException("VOICE_SESSION_ENDED", reason))
         disconnect()
     }
 
@@ -956,18 +992,15 @@ private class MeshVoiceSession(
         const val MAX_PENDING_ICE = 64
         const val MAX_SIGNAL_CHARS = 64 * 1024
         const val MAX_PEER_RETRIES = 3
-        const val RETRY_DELAY_MS = 750L
         const val MESH_CONNECT_TIMEOUT_MS = 30_000L
         const val SPEAKING_POLL_MS = 100L
         const val SPEAKING_LEVEL_THRESHOLD = 0.02
         const val STATS_CALLBACK_TIMEOUT_MS = 1_000L
-        const val DISCONNECTED_GRACE_MS = 3_000L
         const val RECONNECT_BASE_MS = 500L
-        const val RECONNECT_MAX_MS = 30_000L
         const val ROSTER_TIMEOUT_MS = 10_000L
         val PERMANENT_VOICE_ERRORS = setOf(
             "SESSION_REVOKED", "INVALID_TOKEN", "ROOM_ENDED", "NOT_A_MEMBER", "IDENTITY_NOT_FOUND", "VOICE_DISABLED",
-        "VOICE_PEER_FAILED", "VOICE_AUDIO_UNAVAILABLE", "VOICE_CAPACITY_EXCEEDED",
+            "ROOM_NOT_FOUND", "VOICE_PEER_FAILED", "VOICE_AUDIO_UNAVAILABLE", "VOICE_CAPACITY_EXCEEDED",
         )
         val RTC_LOCK = Any()
     }

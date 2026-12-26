@@ -1,6 +1,6 @@
 import { backendUrl } from './config'
 import { logHandledException } from './sessionLog';
-import { diagnosticEvent, diagnosticError } from './sessionLog'
+import { diagnosticEvent, diagnosticError, nextOperationId } from './sessionLog'
 import { io, type Socket } from 'socket.io-client'
 
 export interface VoiceState {
@@ -53,9 +53,10 @@ interface Peer {
   startedWithoutMicrophone?: boolean
   listenSender?: RTCRtpSender
   pending: { epoch: number; ice: RTCIceCandidateInit }[]; retries: number
-  timer?: ReturnType<typeof setTimeout>; outgoing: Promise<void>; ready: boolean; localReady: boolean; localIce: RTCIceCandidateInit[]; retrying?: boolean; exhausted?: boolean
+  timer?: ReturnType<typeof setTimeout>; outgoing: Promise<void>; ready: boolean; localReady: boolean; localIce: RTCIceCandidateInit[]; retrying?: boolean
 }
-const permanent = new Set(['SESSION_REVOKED', 'INVALID_TOKEN', 'NOT_A_MEMBER', 'ROOM_ENDED', 'ROOM_NOT_FOUND'])
+const retryDelay = (attempt: number) => [1000, 2000, 4000, 8000, 15000][attempt] ?? 30000
+const permanent = new Set(['SESSION_REVOKED', 'INVALID_TOKEN', 'NOT_A_MEMBER', 'ROOM_ENDED', 'ROOM_NOT_FOUND', 'IDENTITY_NOT_FOUND', 'VOICE_DISABLED', 'VOICE_CAPACITY_EXCEEDED'])
 function code(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
 }
@@ -87,8 +88,8 @@ export class MeshVoice {
   private reconnecting = false
   private blockedAudio = false
   private authPaused = false
-  private authRecoveryAttempts = 0
-  private recoveryExhausted = false
+  private reconnectTimer?: ReturnType<typeof setTimeout>
+  private wakeSignaling?: () => void
   private pollBusy = false
   private cancelOpen?: () => void
   private cancelCapture?: () => void
@@ -100,6 +101,7 @@ export class MeshVoice {
     if (this.active) { await this.resumeAudio(); return }
     diagnosticEvent('voice.join')
     this.active = true
+    globalThis.addEventListener?.('online', this.online)
     const run = ++this.run
     const startup = this.later(() => { if (this.current(run) && !this.rosterReady) this.fail(new Error('Voice startup timed out. Join voice to retry.'), true) }, 30_000)
     this.state = { status: 'connecting', muted: true, members: {} }
@@ -169,7 +171,7 @@ export class MeshVoice {
           const track = this.stream.getAudioTracks()[0]
           for (const peer of this.peers.values()) {
             const sender = peer.listenSender
-            if (sender && sender.track !== track && !peer.exhausted) {
+            if (sender && sender.track !== track) {
               try { await sender.replaceTrack(track) }
               catch (error) { if (this.live(peer)) throw error }
             }
@@ -200,16 +202,14 @@ export class MeshVoice {
     return this.current(run) && revision === this.muteRevision && socket === this.socket && socket?.connected === true && this.rosterReady && !this.authPaused
   }
 
-  /** Retry only unavailable links; established audio remains untouched. */
-  retryConnections() {
+  private online = () => {
     if (!this.active) return
-    if (!this.reconnecting) { this.authRecoveryAttempts = 0; this.recoveryExhausted = false }
-    if (this.authPaused || !this.socket?.connected || !this.rosterReady) { this.reconnect(this.run); return }
-    this.retryFailedLinks()
+    if (this.reconnecting) this.wakeSignaling?.()
+    else if (this.rosterReady) this.retryFailedLinks()
   }
   private retryFailedLinks() {
     for (const peer of this.peers.values()) if (peer.pc.connectionState !== 'connected') {
-      this.enqueue(() => this.manualRetry(peer))
+      this.enqueue(() => this.retry(peer))
     }
   }
 
@@ -246,6 +246,9 @@ export class MeshVoice {
   }
 
   disconnect() {
+    globalThis.removeEventListener?.('online', this.online)
+    this.reconnectTimer = undefined
+    this.wakeSignaling = undefined
     this.active = false
     ++this.run; ++this.muteRevision
     this.cancelOpen?.(); this.cancelOpen = undefined
@@ -272,7 +275,6 @@ export class MeshVoice {
     this.serial = Promise.resolve(); this.signalQueue = Promise.resolve(); this.muteSerial = Promise.resolve()
     this.descriptor = undefined; this.muteIntent = true; this.received.clear(); this.offerRequestEpochs.clear(); this.epochs.clear(); this.activity.clear(); this.energies.clear()
     this.rosterReady = false; this.reconnecting = false; this.blockedAudio = false; this.authPaused = false
-    this.authRecoveryAttempts = 0; this.recoveryExhausted = false
     this.state = { status: 'off', muted: true, members: {} }; this.publish()
   }
 
@@ -391,12 +393,29 @@ export class MeshVoice {
     })
   }
   private reconnect(run: number) {
-    if (!this.current(run) || this.reconnecting || this.recoveryExhausted) return
+    if (!this.current(run) || this.reconnecting) return
     this.reconnecting = true; this.rosterReady = false; this.updateStatus()
     let attempt = 0
+    const started = performance.now()
+    const operation = nextOperationId()
+    const logRetry = (phase: string) => diagnosticEvent('voice.signaling_retry', {
+      operation, phase, generation: run, retries: attempt, elapsedMs: Math.round(performance.now() - started),
+    })
+    const schedule = () => {
+      const wake = () => {
+        if (this.wakeSignaling !== wake) return
+        this.wakeSignaling = undefined
+        this.clearTimer(this.reconnectTimer)
+        this.reconnectTimer = undefined
+        void retry()
+      }
+      logRetry('queued')
+      this.wakeSignaling = wake
+      this.reconnectTimer = this.later(wake, retryDelay(attempt))
+    }
     const retry = async () => {
       if (!this.current(run)) return
-      if (this.authPaused && ++this.authRecoveryAttempts > 6) { this.recoveryUnavailable(); return }
+      logRetry('started')
       let valid = true
       const owns = () => valid && this.current(run)
       let deadline: ReturnType<typeof setTimeout> | undefined
@@ -417,29 +436,23 @@ export class MeshVoice {
         })])
         if (!owns()) return
         if (this.authPaused || !this.rosterReady || !this.socket?.connected) throw new Error('Voice authorization changed during recovery')
+        logRetry('completed')
         this.reconnecting = false; this.updateStatus()
         this.retryFailedLinks()
       } catch (error) {
         logHandledException("voice.reconnect.retry.10", error);
         valid = false
         if (!this.current(run)) return
+        logRetry('failed')
         this.rosterReady = false
         if (permanent.has(code(error))) { this.reconnecting = false; this.fail(error, true); return }
-        if (++attempt >= 6) {
-          this.recoveryUnavailable()
-          return
-        }
-        this.later(() => void retry(), Math.min(1000 * 2 ** attempt, 15_000))
+        attempt++
+        schedule()
       } finally {
         if (deadline) { clearTimeout(deadline); this.timers.delete(deadline) }
       }
     }
-    this.later(() => void retry(), 1000)
-  }
-  private recoveryUnavailable() {
-    this.reconnecting = false; this.recoveryExhausted = true
-    this.state.error = 'Voice signaling is unavailable. Retry voice connections.'
-    this.updateStatus()
+    schedule()
   }
   private pauseAuthorization() {
     this.authPaused = true
@@ -458,7 +471,6 @@ export class MeshVoice {
         }
         else if (!response || (event === 'auth.refresh' ? typeof response.expiresAt !== 'string' : response.ok !== true)) reject(new Error('Invalid voice acknowledgement'))
         else {
-          if (event === 'signal') this.authRecoveryAttempts = 0
           resolve(response)
         }
       })
@@ -512,14 +524,16 @@ export class MeshVoice {
     pc.onconnectionstatechange = () => {
       if (this.peers.get(member.membershipId) !== peer) return
       diagnosticEvent('voice.peer_state', { state: pc.connectionState, retries: peer.retries })
-      if (pc.connectionState === 'connected') { clearTimeout(peer.timer); peer.retries = 0 }
-      if (pc.connectionState === 'failed') this.enqueue(() => this.retry(peer, true))
-      if (pc.connectionState === 'disconnected') this.later(() => {
-        if (pc.connectionState === 'disconnected') this.enqueue(() => this.retry(peer, true))
-      }, 5000)
+      if (pc.connectionState === 'connected') {
+        this.clearTimer(peer.timer)
+        peer.retrying = false
+        peer.retries = 0
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        this.schedulePeerRetry(peer)
+      }
       this.updateStatus()
     }
-    peer.timer = this.later(() => { if (pc.connectionState !== 'connected') this.enqueue(() => this.retry(peer, true)) }, 10_000)
+    peer.timer = this.later(() => { if (pc.connectionState !== 'connected') this.schedulePeerRetry(peer) }, 10_000)
     if (offer && this.descriptor!.membershipId < member.membershipId) this.enqueue(() => this.offer(peer))
     return peer
   }
@@ -595,7 +609,7 @@ export class MeshVoice {
       if (peer.pc.connectionState === 'connected' && (peer.fence.remote === undefined || sender <= peer.fence.remote)) return
       const member = peer.member
       this.closePeer(peer); this.peers.delete(payload.from)
-      this.createPeer(member, 0)
+      this.createPeer(member, peer.retries)
       this.updateStatus()
       return
     }
@@ -634,42 +648,38 @@ export class MeshVoice {
       if (typeof ice.candidate !== 'string' || ice.candidate.length > 4096 || !peer.fence.accept('ice', sender, target)) return
       if (peer.ready) await peer.pc.addIceCandidate(ice)
       else if (peer.pending.length < 64) peer.pending.push({ epoch: sender, ice })
-    } else if (message.restart && peer.fence.accept('restart', sender, target)) await this.retry(peer, false)
+    } else if (message.restart && peer.fence.accept('restart', sender, target)) await this.retry(peer, true)
   }
-  private async manualRetry(peer: Peer) {
-    if (!this.live(peer) || peer.pc.connectionState === 'connected' || !this.rosterReady || !this.socket?.connected || this.authPaused) return
+  private clearTimer(timer?: ReturnType<typeof setTimeout>) {
+    if (timer !== undefined) { clearTimeout(timer); this.timers.delete(timer) }
+  }
+  private schedulePeerRetry(peer: Peer) {
+    if (peer.retrying || !this.live(peer)) return
+    this.clearTimer(peer.timer)
+    peer.retrying = true
+    const started = performance.now()
+    const operation = nextOperationId()
+    diagnosticEvent('voice.retry', { operation, phase: 'queued', generation: peer.fence.local, retries: peer.retries, delayMs: retryDelay(peer.retries) })
+    peer.timer = this.later(() => {
+      this.enqueue(() => this.retry(peer, false, started, operation))
+    }, retryDelay(peer.retries))
+  }
+  private async retry(peer: Peer, remoteRestart = false, started = performance.now(), operation = nextOperationId()) {
+    if (!this.live(peer) || (!remoteRestart && peer.pc.connectionState === 'connected') ||
+        !this.rosterReady || !this.socket?.connected || this.authPaused) return
+    diagnosticEvent('voice.retry', { operation, phase: 'started', generation: peer.fence.local, retries: peer.retries, elapsedMs: Math.round(performance.now() - started) })
     const member = peer.member
     this.closePeer(peer); this.peers.delete(member.membershipId)
-    const replacement = this.createPeer(member, 0)
-    if (this.descriptor!.membershipId > member.membershipId) {
-      // Recreate first, so every user request has a fresh requester epoch even
-      // when no answer has ever established the automatic restart fence.
+    const replacement = this.createPeer(member, peer.retries + 1)
+    // Only the designated offerer sends SDP. A fresh requester epoch also
+    // repairs initial negotiation when no remote epoch was ever learned.
+    if (!remoteRestart && this.descriptor!.membershipId > member.membershipId) {
       this.send(replacement, { requestOffer: true })
-      await replacement.outgoing
     }
-    this.updateStatus()
-  }
-
-  private async retry(peer: Peer, notify: boolean) {
-    diagnosticEvent('voice.retry', {generation:peer.fence.local,retries:peer.retries});
-    if (!this.live(peer) || !this.rosterReady || !this.socket?.connected || this.authPaused) return
-    if (peer.retrying || peer.exhausted) return
-    if (peer.retries >= 3) { peer.exhausted = true; this.closePeer(peer); this.updateStatus(); return }
-    peer.retrying = true
-    await new Promise<void>(resolve => this.later(resolve, 200 + Math.random() * 300))
-    if (!this.live(peer)) return
-    if (this.authPaused || !this.rosterReady || !this.socket?.connected) { peer.retrying = false; return }
-    if (notify && peer.fence.remote !== undefined) {
-      this.send(peer, { restart: true }); await peer.outgoing
-      if (!this.live(peer)) return
-      if (this.authPaused || !this.rosterReady || !this.socket?.connected) { peer.retrying = false; return }
-    }
-    this.closePeer(peer); this.peers.delete(peer.member.membershipId)
-    this.createPeer(peer.member, peer.retries + 1)
     this.updateStatus()
   }
   private closePeer(peer: Peer) {
-    clearTimeout(peer.timer); if (peer.timer) this.timers.delete(peer.timer)
+    this.clearTimer(peer.timer)
     peer.pc.onconnectionstatechange = null; peer.pc.onicecandidate = null; peer.pc.ontrack = null
     peer.pc.close(); peer.audio.pause(); peer.audio.srcObject = null; peer.pending.length = 0; peer.localIce.length = 0
     for (const key of this.energies.keys()) if (key.startsWith(`${peer.member.membershipId}:${peer.fence.local}:`)) this.energies.delete(key)
@@ -679,20 +689,20 @@ export class MeshVoice {
     if (!this.active) return
     for (const peer of this.peers.values()) {
       const member = this.state.members[peer.member.membershipId]
-      if (member) member.connection = peer.pc.connectionState === 'connected' ? 'connected' : peer.exhausted || this.recoveryExhausted ? 'unavailable' : 'reconnecting'
+      if (member) member.connection = peer.pc.connectionState === 'connected' ? 'connected' : 'reconnecting'
     }
-    if (this.blockedAudio && !this.authPaused && !this.reconnecting && !this.recoveryExhausted) { this.publish(); return }
-    const degraded = this.authPaused || this.recoveryExhausted || [...this.peers.values()].some(peer => peer.pc.connectionState !== 'connected')
+    if (this.blockedAudio && !this.authPaused && !this.reconnecting) { this.publish(); return }
+    const degraded = this.authPaused || [...this.peers.values()].some(peer => peer.pc.connectionState !== 'connected')
     const status = this.reconnecting ? 'reconnecting'
       : !this.rosterReady ? this.state.error ? 'degraded' : 'connecting'
       : degraded ? 'degraded' : 'connected'
-    this.state = { ...this.state, status, error: this.authPaused || this.recoveryExhausted || !this.rosterReady ? this.state.error : undefined }
+    this.state = { ...this.state, status, error: this.authPaused || !this.rosterReady ? this.state.error : undefined }
     this.publish()
   }
 
   private async refreshCredentials(run: number) {
     if (!this.current(run) || !this.descriptor) return
-    if (this.reconnecting || this.authPaused || this.recoveryExhausted) {
+    if (this.reconnecting || this.authPaused) {
       this.later(() => void this.refreshCredentials(run), 30_000)
       return
     }

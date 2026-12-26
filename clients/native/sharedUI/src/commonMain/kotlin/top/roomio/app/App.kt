@@ -223,6 +223,5 @@ private object PreviewVoiceCoordinator : VoiceCoordinator {
     override fun join(roomId: String) = Unit
     override fun microphone(roomId: String, enabled: Boolean) = Unit
     override fun toggleMicrophone(roomId: String) = Unit
-    override fun retryFailedConnections(roomId: String) = Unit
     override fun leave(roomId: String) = Unit
 }

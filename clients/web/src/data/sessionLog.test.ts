@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { diagnosticError, diagnosticEvent, diagnosticRoute, logHandledException, nextOperationId, sessionLog } from './sessionLog';
 
 describe('session diagnostics', () => {
+  it('retains voice recovery timing without participant identity', () => {
+    diagnosticEvent('voice.signaling_retry', { operation: 9, retries: 6, phase: 'started', elapsedMs: 30001, member: 'private-id' });
+    const entry = JSON.parse(sessionLog().split('\n').at(-1)!);
+    expect(entry).toMatchObject({ event: 'voice.signaling_retry', operation: 9, retries: 6, phase: 'started', elapsedMs: 30001 });
+    expect(JSON.stringify(entry)).not.toContain('private-id');
+  });
   it('retains the failure class, cause class and code location without exception text', () => {
     const error = new TypeError('private-title.mkv', {cause: new RangeError('private-name')});
     error.stack = 'TypeError: private-title.mkv\n at x (https://private-origin/assets/app.js:27:3)';

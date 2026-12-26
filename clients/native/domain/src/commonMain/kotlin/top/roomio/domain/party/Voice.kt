@@ -19,8 +19,6 @@ interface VoiceSession {
     /** Enables or disables the local microphone. */
     fun setMicrophoneEnabled(enabled: Boolean)
 
-    /** Retries only unavailable links while preserving healthy audio. */
-    fun retryFailedConnections() = Unit
 
     /** Leaves the voice room. */
     suspend fun disconnect()

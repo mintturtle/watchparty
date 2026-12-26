@@ -155,7 +155,7 @@ test('real browser mesh exchanges identifiable synthetic audio and preserves pee
     const report = async (tones = false, details = false) => Promise.all(pages.map(page => page.evaluate(async ({ tones, details }) => {
       const scope = window as any;
       const peerValues = [...scope.meshVoice.peers.values()] as any[];
-      const peerDetails = (peer: any) => ({ peerId: peer.member.membershipId, localEpoch: peer.fence.local, remoteEpoch: peer.fence.remote, retries: peer.retries, exhausted: Boolean(peer.exhausted), retrying: Boolean(peer.retrying), ready: peer.ready, localReady: peer.localReady, pendingIce: peer.pending.length, localIce: peer.localIce.length, remoteSignalingConnected: peer.member.signalingConnected, pcState: peer.pc.connectionState, signalingState: peer.pc.signalingState, iceState: peer.pc.iceConnectionState, localDescriptionType: peer.pc.localDescription?.type, remoteDescriptionType: peer.pc.remoteDescription?.type });
+      const peerDetails = (peer: any) => ({ peerId: peer.member.membershipId, localEpoch: peer.fence.local, remoteEpoch: peer.fence.remote, retries: peer.retries, retrying: Boolean(peer.retrying), ready: peer.ready, localReady: peer.localReady, pendingIce: peer.pending.length, localIce: peer.localIce.length, remoteSignalingConnected: peer.member.signalingConnected, pcState: peer.pc.connectionState, signalingState: peer.pc.signalingState, iceState: peer.pc.iceConnectionState, localDescriptionType: peer.pc.localDescription?.type, remoteDescriptionType: peer.pc.remoteDescription?.type });
       const links = await Promise.all(peerValues.filter(peer => peer.pc.connectionState !== 'closed').map(async peer => {
         const pc: RTCPeerConnection = peer.pc;
         const stats = await pc.getStats();
@@ -234,7 +234,7 @@ test('real browser mesh exchanges identifiable synthetic audio and preserves pee
         scope.meshProtectedPeers = [...scope.meshVoice.peers.values()].filter((peer: any) => peer.member.membershipId !== target).map((peer: any) => ({ id: peer.member.membershipId, pc: peer.pc }));
         scope.meshAddressedBefore = scope.meshVoice.peers.get(target).pc;
       }, target);
-      await pages[higherIndex].evaluate(target => { const scope = window as any; const peer = scope.meshVoice.peers.get(target); peer.pc.close(); peer.retries = 3; peer.exhausted = true; scope.meshVoice.retryConnections(); }, ids[lowerIndex]);
+      await pages[higherIndex].evaluate(target => { const scope = window as any; const peer = scope.meshVoice.peers.get(target); peer.pc.close(); window.dispatchEvent(new Event('online')); }, ids[lowerIndex]);
       await expect.poll(async () => (await report()).every(client => client.links.length === members - 1 && client.links.every(link => link.state === 'connected' && link.received > 10 && link.energy > 0)), { timeout: 30000, intervals: [1000] }).toBe(true);
       const proof = await Promise.all([higherIndex, lowerIndex].map(index => pages[index].evaluate(() => { const scope = window as any; return { self: scope.meshVoice.descriptor.membershipId, healthyPreserved: scope.meshProtectedPeers.every((before: any) => scope.meshVoice.peers.get(before.id)?.pc === before.pc && before.pc.connectionState === 'connected'), addressedReplaced: ![...scope.meshVoice.peers.values()].some((peer: any) => peer.pc === scope.meshAddressedBefore), events: scope.meshEvents }; })));
       expect(proof.every(side => side.healthyPreserved && side.addressedReplaced)).toBe(true);

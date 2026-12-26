@@ -8,9 +8,10 @@ No production deployment follows from local compilation or signaling tests.
 
 Explicit voice opt-in creates a muted session. Authenticated roster completion
 enables voice controls while each peer reports connected, reconnecting, or
-unavailable. A failed peer must not tear down healthy links. Automatic retries
-are bounded to three attempts per link with one offerer, a ten-second deadline,
-and jitter. **Retry voice connections** retries failed links only. Signaling
+unavailable. A failed peer must not tear down healthy links. Keep one offerer and a ten-second negotiation deadline per link. Verify
+automatic recovery after repeated failures at 1, 2, 4, 8, 15, then 30 seconds,
+including a second 30-second wait. Verify immediate recovery on network return,
+cancellation on leave or permanent failure, and no manual retry action. Signaling
 reconnection retains working WebRTC peers during the 30-second resume grace.
 An expired generation rejoins fresh and reconciles its peers.
 
@@ -179,7 +180,7 @@ RUN_MESH_ACCEPTANCE=1 MESH_MEMBERS=3 MESH_MISSING_MICROPHONE=1 MESH_MANUAL_RETRY
 The first two clients simulate missing inputs. One attaches a microphone and
 the other verifies inbound audio energy while listening without capture. The
 second microphone is attached before the third participant joins. The test
-checks all six directed paths using distinct tones, then exercises manual link
+checks all six directed paths using distinct tones, then exercises automatic link
 recovery and signaling resume. Set `MESH_ICE_URL` to an advertised local TURN
 URL to repeat the run with forced relay.
 

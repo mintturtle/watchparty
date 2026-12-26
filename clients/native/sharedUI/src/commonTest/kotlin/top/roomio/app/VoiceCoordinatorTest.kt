@@ -97,20 +97,18 @@ class VoiceCoordinatorTest {
     }
 
     @Test
-    fun notificationCommandsAndFailedPeerRetryWorkWithoutViewModel() = runTest {
+    fun notificationCommandsWorkDuringPeerRecovery() = runTest {
         val keeper = RecordingKeeper()
         val session = RecordingSession()
         val coordinator = coordinator(session, keeper)
         coordinator.enter(room)
         coordinator.join("room")
         runCurrent()
-        val peers = mapOf("healthy" to VoicePeerStatus.CONNECTED, "failed" to VoicePeerStatus.UNAVAILABLE)
+        val peers = mapOf("healthy" to VoicePeerStatus.CONNECTED, "failed" to VoicePeerStatus.RECONNECTING)
         session.events.emit(VoiceEvent.StatusChanged(VoiceSessionState.DEGRADED, peers))
         runCurrent()
         assertEquals(peers, coordinator.state.value.peers)
-        coordinator.retryFailedConnections("room")
         runCurrent()
-        assertEquals(1, session.retries)
         assertEquals(0, session.disconnects)
         keeper.commands.emit(SessionAction.UnmuteVoice)
         runCurrent()
@@ -170,10 +168,8 @@ class VoiceCoordinatorTest {
     private class RecordingSession : VoiceSession {
         override val events = MutableSharedFlow<VoiceEvent>(extraBufferCapacity = 8)
         val microphone = mutableListOf<Boolean>()
-        var retries = 0
         var disconnects = 0
         override fun setMicrophoneEnabled(enabled: Boolean) { microphone += enabled }
-        override fun retryFailedConnections() { retries++ }
         override suspend fun disconnect() { disconnects++ }
     }
 }

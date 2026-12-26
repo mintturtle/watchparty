@@ -79,7 +79,6 @@ export interface LivePartyControls {
   voice: VoiceState;
   onToggleVoice: () => Promise<void>;
   onResumeVoice: () => void;
-  onRetryVoice: () => void;
   onSync: () => void | Promise<void>;
   syncing: boolean;
   syncTarget?: { requestId: string; positionMs: number };
@@ -150,7 +149,7 @@ export function PartyScreen({
   const voiceLabel = voiceMuted ? t("Unmute") : t("Mute");
   const voiceMessage = voiceStatus === 'off' ? t("Talk with the room")
     : voiceStatus === 'connecting' ? t("Joining voice…")
-    : voiceStatus === 'degraded' ? t("Some voice connections need attention")
+    : voiceStatus === 'degraded' ? t("Reconnecting voice…")
     : voiceStatus === 'reconnecting' ? t("Reconnecting voice signaling")
     : voiceStatus === 'error' ? live?.voice.error === 'WEBRTC_UNAVAILABLE'
       ? t("Voice calling is unavailable in this browser")
@@ -158,8 +157,6 @@ export function PartyScreen({
       ? t("Could not reach voice. Check your connection and try again.")
       : t("Could not join voice. Try again.")
     : voiceMuted ? t("Your mic is muted") : t("Your mic is on");
-  const retryVoiceAvailable = voiceStatus === 'degraded'
-    || Object.values(live?.voice.members ?? {}).some(member => member.connection === 'unavailable');
   const toggleMic = () => {
     // Joining is an explicit action in the voice pane, including from fullscreen.
     if (voiceStatus === 'off' || voiceStatus === 'error' || voiceStatus === 'connecting') return;
@@ -377,7 +374,6 @@ export function PartyScreen({
               <IconButton icon={voiceMuted ? MicOff : Mic} label={voiceLabel} variant="tonal" onClick={toggleMic} />
             )}
           </section>
-          {live && retryVoiceAvailable && <Button variant="outlined" fullWidth onClick={live.onRetryVoice}>{t("Retry voice connections")}</Button>}
           {live?.voice.error?.includes('playback was blocked') && <Button variant="outlined" fullWidth onClick={live.onResumeVoice}>{t("Resume voice audio")}</Button>}
 
 

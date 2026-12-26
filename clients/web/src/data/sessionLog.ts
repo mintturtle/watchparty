@@ -1,6 +1,6 @@
 const events = new Set([
   'voice.rtp', 'player.seek_phase', 'player.engine_event', 'player.media_event', 'room.sync_warning',
-  'voice.signaling', 'voice.roster', 'voice.peer_created', 'voice.ice_state', 'voice.gathering', 'voice.negotiation', 'voice.retry', 'voice.closed',
+  'voice.signaling', 'voice.roster', 'voice.peer_created', 'voice.ice_state', 'voice.gathering', 'voice.negotiation', 'voice.retry', 'voice.signaling_retry', 'voice.closed',
   'player.source_attached',
   'player.source_detached',
   'app.connectivity',

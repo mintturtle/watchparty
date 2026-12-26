@@ -21,7 +21,6 @@ interface VoiceCoordinator {
     fun join(roomId: String)
     fun microphone(roomId: String, enabled: Boolean)
     fun toggleMicrophone(roomId: String)
-    fun retryFailedConnections(roomId: String)
     fun leave(roomId: String)
 }
 
@@ -64,7 +63,6 @@ class DefaultVoiceCoordinator(
         if (state.value.roomId == roomId && state.value.microphoneEnabled) session?.setMicrophoneEnabled(false)
         commands.trySend(Command.Toggle(roomId))
     }
-    override fun retryFailedConnections(roomId: String) { commands.trySend(Command.Retry(roomId)) }
     override fun leave(roomId: String) { commands.trySend(Command.Leave(roomId)) }
 
     private suspend fun handle(command: Command) {
@@ -83,7 +81,6 @@ class DefaultVoiceCoordinator(
             }
             is Command.Microphone -> if (room?.roomId == command.roomId) applyMicrophone(command.enabled)
             is Command.Toggle -> if (room?.roomId == command.roomId) applyMicrophone(!microphoneIntent)
-            is Command.Retry -> if (room?.roomId == command.roomId) session?.retryFailedConnections()
             is Command.Leave -> if (room?.roomId == command.roomId) leaveRoom()
             is Command.Opened -> {
                 if (command.generation != generation || !wanted) {
@@ -113,7 +110,7 @@ class DefaultVoiceCoordinator(
                 }
             }
             is Command.Ended -> if (command.generation == generation && wanted) {
-                val hadSession = session != null
+                val hadSession = session != null && command.code != "VOICE_SESSION_ENDED"
                 release(session)
                 session = null
                 microphoneIntent = false
@@ -214,7 +211,6 @@ class DefaultVoiceCoordinator(
         data class Join(val roomId: String) : Command
         data class Microphone(val roomId: String, val enabled: Boolean) : Command
         data class Toggle(val roomId: String) : Command
-        data class Retry(val roomId: String) : Command
         data class Leave(val roomId: String) : Command
         data class Opened(val generation: Long, val session: VoiceSession) : Command
         data class Event(val generation: Long, val event: VoiceEvent) : Command

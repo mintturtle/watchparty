@@ -145,7 +145,6 @@ internal sealed interface RoomAction {
     data object ToggleFullscreenClicked : RoomAction
     data object ToggleMicClicked : RoomAction
     data object JoinVoiceClicked : RoomAction
-    data object RetryVoiceConnections : RoomAction
     data object SyncAsk : RoomAction
     data class SyncRespond(val response: GroupSyncResponse) : RoomAction
     data object SyncCommit : RoomAction
@@ -375,7 +374,6 @@ internal class RoomViewModel(
             RoomAction.ToggleFullscreenClicked -> mutableState.update { it.copy(fullscreenMode = !it.fullscreenMode) }
             RoomAction.ToggleMicClicked -> toggleMic()
             RoomAction.JoinVoiceClicked -> voiceCoordinator.join(roomId)
-            RoomAction.RetryVoiceConnections -> voiceCoordinator.retryFailedConnections(roomId)
             RoomAction.SyncClicked -> if(state.value.groupSync?.active == true || state.value.isOwner) groupSync.open() else requestSync()
             RoomAction.InviteClicked -> mutableState.update { it.copy(inviteOpen = true, inviteCopyState = InviteCopyState.IDLE) }
             RoomAction.InviteDismissed -> mutableState.update { it.copy(inviteOpen = false) }
