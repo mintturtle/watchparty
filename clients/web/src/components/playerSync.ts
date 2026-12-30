@@ -1,7 +1,15 @@
-export interface PlayerSyncInfo { positionMs:number; durationMs:number; playing:boolean; paused:boolean; seeking:boolean; ready:boolean; localFileOpened?:boolean; error:boolean; bufferedUntilMs:number; seekable:boolean }
+export interface PlayerSyncInfo { positionMs:number; durationMs:number; playing:boolean; paused:boolean; seeking:boolean; ready:boolean; localFileOpened?:boolean; preparingPlayback?:boolean; error:boolean; bufferedUntilMs:number; seekable:boolean }
 export interface PlayerSyncBridge {
   sessionId:string;
   info():PlayerSyncInfo;
+  presentation?():{
+    engine:'browser'|'avplayer';
+    source:'local'|'remote';
+    decoder?:'software'|'mse'|'non_mse'|'native';
+    codec?:'hevc'|'other';
+    video:HTMLVideoElement|null;
+  };
+  audioMuted?(value?:boolean):boolean;
   pause():Promise<void>;
   play():Promise<void>;
   seek(positionMs:number):void;

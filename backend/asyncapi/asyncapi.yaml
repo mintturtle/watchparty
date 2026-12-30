@@ -46,6 +46,14 @@ channels:
         $ref: '#/components/messages/Error'
       playbackReport:
         $ref: '#/components/messages/PlaybackReport'
+      cinemaAction:
+        $ref: '#/components/messages/CinemaAction'
+      cinemaMove:
+        $ref: '#/components/messages/CinemaMove'
+      cinemaState:
+        $ref: '#/components/messages/CinemaState'
+      cinemaCorrect:
+        $ref: '#/components/messages/CinemaCorrect'
       syncRequest:
         $ref: '#/components/messages/SyncRequest'
       ack:
@@ -82,6 +90,8 @@ operations:
     - $ref: '#/channels/room/messages/event'
     - $ref: '#/channels/room/messages/syncResult'
     - $ref: '#/channels/room/messages/syncState'
+    - $ref: '#/channels/room/messages/cinemaState'
+    - $ref: '#/channels/room/messages/cinemaCorrect'
     - $ref: '#/channels/room/messages/error'
   sendRoom:
     action: send
@@ -89,6 +99,8 @@ operations:
       $ref: '#/channels/room'
     messages:
     - $ref: '#/channels/room/messages/playbackReport'
+    - $ref: '#/channels/room/messages/cinemaAction'
+    - $ref: '#/channels/room/messages/cinemaMove'
     - $ref: '#/channels/room/messages/syncRequest'
     - $ref: '#/channels/room/messages/syncInvite'
     - $ref: '#/channels/room/messages/syncRespond'
@@ -336,6 +348,98 @@ components:
             format: int64
           playing:
             type: boolean
+          durationMs:
+            type: integer
+            minimum: 1
+            description: Optional finite media duration. Only an owner's matching report can establish the end of a showing.
+    CinemaAction:
+      name: cinema.action
+      description: >
+        Optional companion command on the authenticated room connection.
+        Acknowledges with ok and an optional reason, frame, and (on entry) plan.
+        Retry with the same id. See docs/cinema-contract.md for eligibility,
+        command fields, admission, clock and recovery semantics.
+      payload:
+        type: object
+        required: [kind, id]
+        properties:
+          kind:
+            type: string
+            enum: [enter, classic, ticket, scan, snack, drink, eat, sip, give, throw, look, emote, sit, stand, rise, focus, unfocus]
+          id: { type: string, pattern: '^[a-zA-Z0-9_-]{1,64}$' }
+          item: { type: string, enum: [snack, drink] }
+          target: { type: string, description: Membership receiving a gift }
+          yaw: { type: number }
+          pitch: { type: number }
+          seat: { type: integer, minimum: 8, maximum: 39 }
+          emote: { type: integer, minimum: 0, maximum: 7 }
+          look:
+            type: object
+            required: [cast, outfit, color, accessory]
+            properties:
+              cast: { type: integer, minimum: 0, maximum: 3 }
+              outfit: { type: integer, minimum: 0, maximum: 3 }
+              color: { type: integer, minimum: 0, maximum: 7 }
+              accessory: { type: integer, minimum: 0, maximum: 4 }
+    CinemaMove:
+      name: cinema.move
+      description: Volatile local prediction in metres and radians, up to 10 reports per second during motion.
+      payload:
+        type: object
+        required: [x, z, yaw, pitch]
+        properties:
+          x: { type: number }
+          z: { type: number }
+          yaw: { type: number }
+          pitch: { type: number }
+    CinemaState:
+      name: cinema.state
+      description: >
+        Complete replacement frame for current 3D subscribers. Ignore older
+        sequences within one subscription. Fields are defined in docs/cinema-contract.md.
+      payload:
+        type: object
+        required: [sequence, serverTimeMs, show, actors, flights]
+        properties:
+          sequence: { type: integer, minimum: 1 }
+          serverTimeMs: { type: integer, format: int64 }
+          show:
+            type: object
+            required: [sessionId, revision, phase, startsAt, offsetMs, durationMs, followOwner]
+            properties:
+              sessionId: { type: string }
+              revision: { type: integer }
+              phase: { type: string, enum: [waiting, countdown, playing, ended] }
+              startsAt: { type: integer, format: int64 }
+              offsetMs: { type: number }
+              durationMs: { type: number }
+              followOwner: { type: boolean }
+          actors:
+            type: array
+            maxItems: 8
+            items:
+              type: object
+              required: [id, view, seat, x, z, yaw, pitch, look, ticket, admitted, coins, snack, drink]
+              properties:
+                id: { type: string }
+                view: { type: string, enum: [classic, walk, seated, fallen, focus] }
+                seat: { type: integer, minimum: -1, maximum: 39 }
+          flights:
+            type: array
+            maxItems: 32
+            items:
+              type: object
+              required: [id, owner, item, start, x, y, z, vx, vy, vz, end]
+    CinemaCorrect:
+      name: cinema.correct
+      description: Private correction for a 3D viewer on the matching source session.
+      payload:
+        type: object
+        required: [sessionId, positionMs, serverTimeMs]
+        properties:
+          sessionId: { type: string }
+          positionMs: { type: number, minimum: 0 }
+          serverTimeMs: { type: integer, format: int64 }
     SyncRequest:
       name: sync.request
       title: Explicit sync request

@@ -9,6 +9,11 @@ import { reduceEvent } from './contracts';
 interface Options { roomId: string; onSnapshot(value: Snapshot): void; onConnection(connected: boolean): void; onError(error: unknown): void; onClosed(reason?: string): void; onSyncState?(value: SyncStateFrame): void }
 export class RoomConnection {
   private socket?: Socket;
+  // The optional companion subscribes only after entering the 3D view.
+  inCinema = false;
+  cinemaTransport() {
+    return this.authReady && this.socket?.connected ? this.socket : undefined;
+  }
   private closed = false;
   private timer?: ReturnType<typeof setTimeout>;
   private retry = 0;
@@ -130,9 +135,9 @@ export class RoomConnection {
     const messages = [...new Map([...page.messages, ...this.snapshot.chat.messages].map(m => [m.id, m])).values()].sort((a, b) => a.sequence - b.sequence);
     this.applySnapshot({ ...this.snapshot, chat: { messages: messages.slice(-500), hasMore: page.hasMore || messages.length > 500 } });
   }
-  report(positionMs: number, playing: boolean) {
+  report(positionMs: number, playing: boolean, durationMs?: number) {
     const stream = this.snapshot?.stream;
-    if (this.socket?.connected && this.authReady && stream?.state === 'ACTIVE') this.socket.volatile.emit('playback.report', { streamSessionId: stream.sessionId, positionMs: Math.max(0, Math.round(positionMs)), playing });
+    if (this.socket?.connected && this.authReady && stream?.state === 'ACTIVE') this.socket.volatile.emit('playback.report', { streamSessionId: stream.sessionId, positionMs: Math.max(0, Math.round(positionMs)), playing, ...(durationMs && Number.isFinite(durationMs) ? {durationMs:Math.round(durationMs)} : {}) });
   }
   async sync(positionMs: number, origin: 'automatic' | 'user' = 'user'): Promise<SyncResult | undefined> {
     const stream = this.snapshot?.stream;

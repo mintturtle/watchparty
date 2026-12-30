@@ -135,7 +135,7 @@ test("local files: filename-only request, different names, decline, explicit sta
     await owner
       .getByRole("slider", { name: "Playback position", exact: true })
       .fill("60");
-    await owner.locator(".sync-band").getByRole("button").click();
+    await owner.locator(".sync-band").getByRole("button", { name: "Sync to room", exact: true }).click();
     await owner
       .getByRole("dialog")
       .getByRole("button", { name: /Ask.*sync/i })

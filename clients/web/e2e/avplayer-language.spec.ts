@@ -26,7 +26,7 @@ test('report F adapter fixture discovers and selects identical IDs in English an
         await new Promise(resolve => setTimeout(resolve, 1));
         this.busy = false;
       }
-      async load() {} on() {} isLive() { return false; } getDuration() { return 60000n; }
+      async load() {} on() {} isLive() { return false; } isMSE() { return false; } getDuration() { return 60000n; }
       getStreams() { return streams; } getSelectedAudioStreamId() { return this.audio; }
       getSelectedSubtitleStreamId() { return this.subtitle; } setVolume() {}
       async play() { await this.command('play'); } async pause() { await this.command('pause'); }
@@ -58,7 +58,8 @@ test('report F adapter fixture discovers and selects identical IDs in English an
     expect(result.audio.map((t: any) => t.id)).toEqual(['av:1', 'av:2']);
     expect(result.subtitles.map((t: any) => t.id)).toEqual(['av:3']);
     expect(result.automatic).toBe('av:2'); expect(result.unsupported).toBe(1);
-    expect(result.calls).toEqual(['play', 'audio:1', 'seek:12345', 'subtitle:3', 'play', 'audio:2', 'seek:12345']);
+    // Audio selection briefly wakes the decoder and restores its paused state.
+    expect(result.calls).toEqual(['play', 'audio:1', 'seek:12345', 'pause', 'subtitle:3', 'play', 'audio:2', 'seek:12345', 'pause']);
     expect(result.audioId).toBe(2); expect(result.subtitleId).toBe(3);
   }
   expect(results[0].audio).toEqual(results[1].audio);

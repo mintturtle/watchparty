@@ -1,0 +1,986 @@
+/* Everything in this lazy stylesheet is scoped to the opt-in view. No rule
+   matches a Classic party after exit, even if the chunk stays cached. */
+.party-screen.cinema-on {
+  position: fixed;
+  inset: 0;
+  animation: none;
+  transform: none;
+  overflow: hidden;
+  background: #070610;
+  isolation: isolate;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+}
+.party-screen.cinema-on :is(.party-layout, .cinema-column, .party-support) {
+  display: contents;
+}
+.party-screen.cinema-on > .app-bar,
+.party-screen.cinema-on .cinema-column > :not(.media-player),
+.party-screen.cinema-on .party-support > :not(.chat-panel),
+.party-screen.cinema-on:not(.cinema-phone) .chat-panel {
+  display: none;
+}
+.party-screen.cinema-on .media-player {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: 1280px;
+  height: 720px;
+  max-width: none;
+  display: block;
+  border-radius: 0;
+  transform-origin: 0 0;
+  transform: var(--cinema-projection, translateX(-200vw));
+  background: black;
+  pointer-events: none;
+}
+.party-screen.cinema-on .media-player .cinema-player__visual {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+.party-screen.cinema-on:not(.cinema-focus) .media-player .player-controls,
+.party-screen.cinema-focus .media-player :is(.transport, .player-progress),
+.party-screen.cinema-focus .media-player .volume-control > button:is(:first-child, :last-child) {
+  display: none;
+}
+.party-screen.cinema-focus .media-player {
+  transform: none;
+  height: 100dvh;
+  width: 100vw;
+  pointer-events: auto;
+}
+.party-screen.cinema-focus .media-player .player-controls {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 5;
+  background: linear-gradient(transparent, rgb(8 6 13 / 79%));
+  padding: 48px max(24px, 3vw) 18px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.party-screen.cinema-focus .media-player .player-controls__row {
+  display: flex;
+  justify-content: space-between;
+}
+.party-screen.cinema-focus .media-player .volume-control label {
+  min-width: 90px;
+}
+.party-screen.cinema-focus .media-player .player-controls:is(:hover, :focus-within),
+.party-screen.cinema-focus:has(.cv-focus:hover) .media-player .player-controls {
+  opacity: 1;
+}
+.party-screen.cinema-focus .media-player .integrated-player .ASS-box {
+  container-type: size;
+}
+.party-screen.cinema-focus
+  .media-player:has(.player-controls:is(:hover, :focus-within))
+  .ASS-dialogue[style*='--ass-align-v: 100%'] {
+  translate: 0 min(0px, 50dvh - 50cqh - var(--controls-height, 0px));
+}
+.party-screen.cinema-focus
+  .media-player:has(.player-controls:is(:hover, :focus-within))
+  video::-webkit-media-text-track-container {
+  translate: 0 calc(-8px - var(--controls-height, 0px));
+}
+
+/* A compact set of game controls, independent of the party's theme. */
+.cinema-stage,
+.party-screen.cinema-on {
+  --cv-ink: #101113;
+  --cv-glass: rgb(13 14 16 / 76%);
+  --cv-tile: rgb(5 6 8 / 53%);
+  --cv-panel: rgb(19 20 21 / 91%);
+  --cv-paper: #fffefa;
+  --cv-soft: #dadbde;
+  --cv-price: #93eb88;
+  --cv-primary: #318043;
+  --cv-selected: #ffce75;
+  --cv-red: #ff6b5b;
+  --cv-stroke: rgb(255 255 255 / 28%);
+  --cv-shadow: 0 2px 3px rgb(0 0 0 / 63%);
+  --cv-font: 'Arial', 'DejaVu Sans', Tahoma, sans-serif;
+  --cv-edge: clamp(14px, 1.65vw, 29px);
+  --cv-radius: 7px;
+  --cv-slot: clamp(52px, 4.65vw, 72px);
+}
+[dir='rtl'] .cinema-stage,
+[dir='rtl'] .party-screen.cinema-on {
+  --cv-font: Tahoma, 'DejaVu Sans', sans-serif;
+}
+.cinema-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  color: var(--cv-paper);
+  font: 800 1rem/1.35 var(--cv-font);
+  text-shadow: var(--cv-shadow);
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+.cv-world {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  cursor: crosshair;
+  pointer-events: auto;
+}
+.cinema-focus .cv-world {
+  visibility: hidden;
+  pointer-events: none;
+}
+.cinema-stage :is(button, .md-dialog, .cinema-loading) {
+  pointer-events: auto;
+}
+.cinema-stage button:not(.md-button, .md-icon-button) {
+  font: inherit;
+  color: inherit;
+  text-shadow: inherit;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--cv-radius);
+  transition:
+    background 0.12s,
+    box-shadow 0.12s,
+    filter 0.12s;
+}
+.cinema-stage button:focus-visible {
+  outline: 3px solid var(--cv-selected);
+  outline-offset: 3px;
+}
+.cinema-stage button:enabled:active {
+  filter: brightness(0.83);
+}
+.cinema-stage button:disabled {
+  opacity: 0.68;
+  cursor: default;
+}
+.cinema-stage svg {
+  flex-shrink: 0;
+  vertical-align: middle;
+  stroke-width: 2.4;
+}
+.cinema-stage kbd {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 23px;
+  height: 24px;
+  padding: 0 5px;
+  color: var(--cv-paper);
+  background: rgb(59 62 65 / 90%);
+  border: 1px solid rgb(255 255 255 / 33%);
+  border-bottom-width: 3px;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px #0008;
+  font: 900 0.8125rem/1.12 var(--cv-font);
+}
+.cv-show,
+.cv-pass,
+.cv-tools,
+.cv-notices,
+.cv-prompt,
+.cv-instructions,
+.cv-bottom,
+.cv-focus > button {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cv-top,
+.cv-prompt,
+.cv-bottom,
+.cv-crosshair,
+.cv-focus > button {
+  transition: opacity 0.28s;
+}
+.cv-show,
+.cv-pass,
+.cv-tools {
+  top: var(--cv-edge);
+  min-height: 44px;
+  background: var(--cv-glass);
+  border-radius: var(--cv-radius);
+}
+.cv-show {
+  inset-inline-start: var(--cv-edge);
+  white-space: nowrap;
+  gap: 9px;
+  padding: 7px 15px;
+  font-size: 1.13rem;
+  letter-spacing: -0.02em;
+}
+.cv-show svg {
+  width: 20px;
+  height: 20px;
+}
+.cv-show.is-counting {
+  font-variant-numeric: tabular-nums;
+}
+.cv-show.is-counting svg {
+  color: var(--cv-selected);
+}
+.cv-tools {
+  inset-inline-end: calc(var(--cv-edge) + 129px);
+  gap: 1px;
+  padding: 2px 3px;
+}
+.cv-pass {
+  inset-inline-end: var(--cv-edge);
+  gap: 10px;
+  width: 119px;
+  justify-content: center;
+  padding: 6px 10px;
+}
+.cv-divider {
+  height: 21px;
+  width: 1px;
+  background: var(--cv-stroke);
+}
+.cinema-stage button.cv-tool {
+  min-width: 39px;
+  min-height: 39px;
+  padding: 7px 9px;
+  position: relative;
+}
+.cinema-stage .cv-tool > svg {
+  width: 20px;
+  height: 20px;
+}
+.cinema-stage .cv-tool > span {
+  font-size: 0.875rem;
+}
+.cinema-stage .cv-tool.is-active,
+.cv-ticket.has-ticket {
+  color: var(--cv-price);
+}
+.cv-ticket {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  color: var(--cv-soft);
+  opacity: 0.69;
+}
+.cv-ticket.has-ticket {
+  opacity: 1;
+}
+.cv-ticket svg:first-child {
+  width: 21px;
+}
+.cv-ticket svg:last-child {
+  width: 12px;
+  stroke-width: 3.5;
+}
+.cv-price {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 1.14rem;
+  color: var(--cv-price);
+  font-variant-numeric: tabular-nums;
+}
+.cv-price svg {
+  width: 19px;
+  height: 19px;
+}
+.cv-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--cv-red);
+}
+.cinema-stage button.cv-tool:hover,
+.cv-pouch button:hover,
+.cv-item-buttons button:hover,
+.cinema-stage button.cv-controls-tip:hover {
+  background-color: rgb(255 255 255 / 17%);
+  box-shadow: inset 0 0 0 1px var(--cv-stroke);
+}
+.cv-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cv-paper);
+  box-shadow:
+    0 0 0 1.5px rgb(0 0 0 / 50%),
+    0 0 5px #0009;
+}
+.cinema-stage[data-view='seated'] .cv-crosshair {
+  opacity: 0.2;
+  width: 4px;
+  height: 4px;
+}
+.cv-prompt {
+  bottom: calc(var(--cv-edge) + 54px);
+  inset-inline-start: var(--cv-edge);
+  align-items: flex-start;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  max-width: min(42vw, 520px);
+}
+.cv-prompt:has(button:not(.cv-dark):not(.cv-focus-button)) {
+  top: 58%;
+  left: 50%;
+  translate: -50% -50%;
+  bottom: auto;
+  right: auto;
+  justify-content: center;
+}
+.cinema-stage button.cv-action,
+.cinema-stage button.cv-primary,
+.cinema-stage button.cv-focus-button,
+.cinema-stage button.cv-phone-close,
+.cv-hint,
+.cv-instructions {
+  display: flex;
+  align-items: center;
+  background: var(--cv-glass);
+  padding: 10px 15px;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: var(--cv-radius);
+  font-weight: 800;
+}
+.cinema-stage button.cv-action:not(.cv-dark) {
+  background: var(--cv-panel);
+  font-size: 1.088rem;
+  padding-inline: 14px 19px;
+  box-shadow: inset 0 -3px 0 var(--cv-selected);
+}
+.cinema-stage button.cv-primary,
+.cinema-stage button.cv-focus-button {
+  background: var(--cv-primary);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 28%);
+}
+.cinema-stage button.cv-action:not(.cv-dark) kbd,
+.cinema-stage button.cv-focus-button kbd {
+  background: var(--cv-paper);
+  color: var(--cv-ink);
+  text-shadow: none;
+  border-color: #aaa;
+  min-width: 27px;
+  height: 27px;
+}
+.cinema-stage button:is(.cv-action, .cv-primary, .cv-focus-button, .cv-phone-close):enabled:hover {
+  filter: brightness(1.25);
+}
+.cv-hint {
+  font-size: 0.95rem;
+  gap: 10px;
+  padding-inline: 13px 15px;
+}
+.cv-hint svg {
+  width: 21px;
+  flex-shrink: 0;
+}
+.cv-instructions {
+  inset-inline-start: var(--cv-edge);
+  bottom: calc(var(--cv-edge) + 108px);
+  gap: 16px;
+  padding: 7px 12px;
+  font-size: 0.875rem;
+  min-height: 39px;
+}
+.cv-instructions span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cv-instructions svg {
+  width: 18px;
+  height: 18px;
+}
+.cv-bottom {
+  bottom: var(--cv-edge);
+  inset-inline: var(--cv-edge);
+  justify-content: flex-start;
+  align-items: flex-end;
+}
+.cv-pouch {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  bottom: 0;
+  left: 50%;
+  translate: -50% 0;
+}
+.cinema-stage .cv-pouch button {
+  position: relative;
+  width: var(--cv-slot);
+  height: var(--cv-slot);
+  padding: 4px;
+  background: var(--cv-tile);
+  border: 2px solid rgb(255 255 255 / 19%);
+  border-radius: 10px;
+}
+.cinema-stage .cv-pouch button:hover {
+  background: var(--cv-glass);
+}
+.cinema-stage .cv-pouch button svg {
+  width: 30px;
+  height: 30px;
+  filter: drop-shadow(0 2px 2px #0009);
+}
+.cinema-stage .cv-pouch button svg.cv-item-art {
+  width: 80%;
+  height: 83%;
+}
+.cinema-stage .cv-pouch button[aria-pressed='true'] {
+  border-color: var(--cv-paper);
+  background: var(--cv-glass);
+}
+.cinema-stage .cv-pouch button kbd {
+  position: absolute;
+  bottom: 3px;
+  inset-inline-end: 3px;
+  min-width: 19px;
+  height: 20px;
+  padding: 0 3px;
+  font-size: 0.705rem;
+  z-index: 1;
+}
+.cv-pouch button b {
+  position: absolute;
+  top: 1px;
+  inset-inline-start: 5px;
+  font-size: 0.87rem;
+}
+.cinema-stage .cv-item-buttons,
+.cinema-stage button.cv-controls-tip {
+  display: flex;
+  background: var(--cv-glass);
+  border-radius: var(--cv-radius);
+  font-size: 0.885rem;
+  min-height: 42px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.cinema-stage button.cv-controls-tip {
+  gap: 9px;
+  padding: 8px 13px;
+}
+.cv-item-buttons {
+  max-width: 39%;
+  gap: 3px;
+}
+.cv-item-buttons button {
+  padding: 8px 11px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 42px;
+}
+.cv-notices {
+  top: calc(var(--cv-edge) + 55px);
+  inset-inline: var(--cv-edge);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  z-index: 8;
+}
+.cv-notices > span,
+.cinema-stage .cv-notices button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: var(--cv-glass);
+  border-radius: var(--cv-radius);
+  font-size: 0.915rem;
+  max-width: min(43vw, 460px);
+  text-align: start;
+}
+.cinema-stage .cv-notices button {
+  background: var(--cv-primary);
+  box-shadow: inset 0 -2px 0 #0005;
+}
+.cinema-stage .cv-notices button:hover {
+  filter: brightness(1.14);
+}
+.cv-notices button svg {
+  width: 18px;
+  height: 18px;
+}
+.cv-focus button.cv-action {
+  top: var(--cv-edge);
+  inset-inline-start: var(--cv-edge);
+}
+.cinema-idle .cinema-stage :is(.cv-top, .cv-prompt, .cv-bottom, .cv-crosshair):not(:focus-within),
+.cinema-idle .cv-focus > button:not(:focus-visible) {
+  opacity: 0;
+}
+.cinema-idle .cinema-stage :is(.cv-top, .cv-prompt, .cv-bottom):not(:focus-within) button,
+.cinema-idle .cv-focus > button:not(:focus-visible) {
+  pointer-events: none;
+}
+.party-screen.cinema-focus:not(.cinema-idle) .media-player .player-controls {
+  opacity: 1;
+}
+.party-screen.cinema-focus.cinema-idle .media-player {
+  cursor: none;
+}
+.party-screen.cinema-focus.cinema-idle .media-player .player-controls:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+.cv-curtain {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--cv-edge) + 56px) var(--cv-edge) var(--cv-edge);
+  pointer-events: auto;
+  background: rgb(0 0 0 / 35%);
+}
+.cv-panel {
+  background: var(--cv-panel);
+  color: var(--cv-paper);
+  width: min(94vw, 415px);
+  padding: 17px;
+  border-radius: 11px;
+  box-shadow: 0 12px 35px rgb(0 0 0 / 26%);
+  backdrop-filter: blur(7px);
+  max-height: calc(100dvh - var(--cv-edge) * 2 - 60px);
+  overflow: auto;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.cv-panel > * {
+  flex: 0 0 auto;
+}
+.cv-pane-title {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 0 0 6px;
+}
+.cv-pane-title h2 {
+  margin: 0;
+  flex: 1;
+  font: 900 1.48rem/1.25 var(--cv-font);
+  color: var(--cv-paper);
+  letter-spacing: -0.025em;
+}
+.cv-pane-title > svg {
+  width: 26px;
+  height: 26px;
+}
+.cv-panel .cv-tool {
+  background: var(--cv-tile);
+}
+.cv-panel p {
+  margin: 0;
+  color: var(--cv-soft);
+  font-size: 0.94rem;
+  line-height: 1.48;
+  font-weight: 600;
+}
+.cv-account,
+.cv-look-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cv-account {
+  padding: 3px 4px;
+  color: var(--cv-soft);
+}
+.cinema-stage button.cv-order,
+.cinema-stage button.cv-row-button,
+.cv-look-row {
+  background: var(--cv-tile);
+  width: 100%;
+  border: 1px solid transparent;
+  padding: 12px 14px;
+  justify-content: flex-start;
+  gap: 13px;
+  text-align: start;
+  border-radius: var(--cv-radius);
+}
+.cinema-stage button.cv-order:enabled:hover,
+.cinema-stage button.cv-row-button:enabled:hover {
+  background: rgb(255 255 255 / 12%);
+  border-color: var(--cv-stroke);
+}
+.cv-order > span:nth-child(2) {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+}
+.cv-order strong {
+  font-size: 1.1rem;
+}
+.cv-order small {
+  font-size: 0.845rem;
+  color: var(--cv-soft);
+}
+.cv-order-icon {
+  width: 55px;
+  height: 55px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.cv-order-icon svg {
+  width: 53px;
+  height: 53px;
+  filter: drop-shadow(0 2px 4px #0008);
+}
+.cv-order .cv-price {
+  background: var(--cv-primary);
+  color: var(--cv-paper);
+  padding: 7px 12px;
+  border-radius: 6px;
+}
+.cv-panel .cv-primary {
+  margin-top: 5px;
+}
+.cv-row-button svg {
+  width: 20px;
+  height: 20px;
+}
+.cv-row-button svg:last-child,
+.cv-row-button b {
+  margin-inline-start: auto;
+}
+.cv-row-button b {
+  color: var(--cv-price);
+}
+.cv-curtain:is(.cv-mirror, .cv-snacks, .cv-menu) {
+  justify-content: left;
+  padding-left: clamp(20px, 3vw, 52px);
+  background: linear-gradient(90deg, rgb(0 0 0 / 36%), transparent 58%);
+}
+.cv-curtain:is(.cv-snacks, .cv-menu) {
+  justify-content: end;
+  background: linear-gradient(-90deg, rgb(0 0 0 / 32%), transparent 57%);
+}
+.cv-mirror .cv-panel {
+  width: min(404px, 45vw);
+}
+.cv-look-row {
+  padding: 8px 11px;
+  justify-content: space-between;
+}
+.cv-look-row > span {
+  color: var(--cv-soft);
+  font-size: 0.925rem;
+}
+.cv-look-row > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 60%;
+}
+.cv-look-row strong {
+  font-size: 0.94rem;
+}
+.cv-look-row .cv-tool {
+  min-width: 34px;
+  padding: 4px;
+}
+.cv-dyes {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(8, 1fr);
+  margin: 7px 3px;
+}
+.cinema-stage .cv-dyes button {
+  aspect-ratio: 1;
+  border-radius: 5px;
+  background: var(--dye);
+  box-shadow: inset 0 -3px 0 #16111e40;
+  color: white;
+  padding: 2px;
+  min-width: 0;
+}
+.cinema-stage .cv-dyes button[aria-pressed='true'] {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.cv-menu .cv-panel {
+  width: min(92vw, 474px);
+  gap: 9px;
+}
+.cv-menu .cv-row-button {
+  padding: 10px 13px;
+}
+.cv-bindings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 13px;
+  margin: 6px 0 10px;
+}
+.cv-bindings > div {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 0.916rem;
+}
+.cv-bindings kbd {
+  min-width: 48px;
+}
+.cv-reactions .cv-panel {
+  width: min(96vw, 503px);
+  background: var(--cv-glass);
+}
+.cv-wheel {
+  position: relative;
+  width: min(100%, 57dvh);
+  aspect-ratio: 1;
+  margin: auto;
+  display: grid;
+  place-items: center;
+}
+.cv-wheel b {
+  font-size: 1.03rem;
+  text-align: center;
+  max-width: 30%;
+  color: var(--cv-selected);
+}
+.cinema-stage .cv-wheel button {
+  position: absolute;
+  translate: -50% -50%;
+  width: 25%;
+  height: 23%;
+  font-size: 0.935rem;
+  border: 1px solid var(--cv-stroke);
+  background: var(--cv-tile);
+  flex-direction: column;
+  gap: 4px;
+}
+.cv-wheel svg {
+  width: 26px;
+  height: 26px;
+}
+.cv-wheel kbd {
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 2px;
+  background: var(--cv-ink);
+}
+.cinema-stage .cv-wheel button:is(:hover, :focus-visible) {
+  background: var(--cv-primary);
+  z-index: 2;
+}
+/* The existing chat and media dialogs stay mounted. Apply cinema colors only
+   within these in-game surfaces so closing this view restores theme and draft. */
+.party-screen.cinema-on :is(.md-dialog, .chat-panel) {
+  --md-ref-typeface-plain: var(--cv-font);
+  --md-ref-typeface-brand: var(--cv-font);
+  --md-sys-color-surface: #1b1d21;
+  --md-sys-color-surface-container-lowest: #16191d;
+  --md-sys-color-surface-container-low: #202226;
+  --md-sys-color-surface-container: #282b2e;
+  --md-sys-color-surface-container-high: #303437;
+  --md-sys-color-surface-container-highest: #393d41;
+  --md-sys-color-on-surface: var(--cv-paper);
+  --md-sys-color-on-surface-variant: var(--cv-soft);
+  --md-sys-color-outline-variant: #4e5256;
+  --md-sys-color-primary: #97e69e;
+  --md-sys-color-on-primary: #0e2314;
+  --md-sys-color-primary-container: #2b5b3b;
+  --md-sys-color-on-primary-container: #f6fff7;
+  --md-sys-color-secondary-container: #315e41;
+  --md-sys-color-on-secondary-container: #fcfff8;
+  --md-sys-color-tertiary: var(--cv-selected);
+  --md-sys-color-error: #ffb5a9;
+  color: var(--cv-paper);
+  font-family: var(--cv-font);
+  text-shadow: none;
+}
+.party-screen.cinema-on .md-dialog {
+  pointer-events: auto;
+  user-select: text;
+  background: var(--cv-panel);
+  border-radius: 11px;
+}
+.party-screen.cinema-on .md-dialog .md-button {
+  border-radius: var(--cv-radius);
+}
+.party-screen.cinema-on.cinema-phone .chat-panel {
+  position: fixed;
+  z-index: 6;
+  inset-inline-end: 4vw;
+  bottom: calc(3dvh + 58px);
+  height: min(76dvh, 680px);
+  width: clamp(335px, 31vw, 440px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 9px solid #101113;
+  outline: 2px solid #797b7f;
+  border-radius: 33px;
+  box-shadow: -16px 21px 65px rgb(6 6 22 / 45%);
+  padding-top: 12px;
+}
+.party-screen.cinema-on.cinema-phone .chat-panel::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  top: 3px;
+  width: 62px;
+  height: 7px;
+  background: #080909;
+  border-radius: 7px;
+}
+.party-screen.cinema-phone .chat-panel__body {
+  flex: 1;
+  min-height: 0;
+}
+.party-screen.cinema-phone .chat-feed-wrap {
+  flex: 1;
+}
+.party-screen.cinema-phone .chat-panel__header {
+  min-height: 62px;
+  padding: 10px 16px;
+}
+.party-screen.cinema-phone .chat-panel__header button {
+  display: none;
+}
+.party-screen.cinema-phone .chat-feed {
+  height: 100%;
+  padding: 14px 12px;
+}
+.party-screen.cinema-phone .chat-composer {
+  padding: 8px 12px;
+}
+.party-screen.cinema-phone .chat-composer__field {
+  padding-top: 6px;
+}
+.cinema-stage button.cv-phone-close {
+  position: absolute;
+  bottom: 2.6dvh;
+  inset-inline-end: 4vw;
+  padding: 9px 16px;
+}
+.cv-phone-close svg {
+  width: 19px;
+}
+[dir='rtl'] .cv-look-row svg,
+[dir='rtl'] .cv-tools .cv-tool:first-child svg,
+[dir='rtl'] .cv-row-button svg:last-child,
+[dir='rtl'] .cv-focus button svg {
+  transform: scaleX(-1);
+}
+@media (max-width: 1070px), (max-height: 620px) {
+  .cinema-stage {
+    --cv-edge: 12px;
+  }
+  .cv-tools kbd,
+  .cv-tools .cv-tool > span:not(.cv-dot) {
+    display: none;
+  }
+  .cv-panel {
+    gap: 9px;
+    padding: 14px;
+  }
+  .cv-item-buttons kbd {
+    display: none;
+  }
+  .cv-mirror .cv-panel {
+    width: min(410px, 48vw);
+  }
+  .cv-mirror .cv-look-row {
+    flex-wrap: wrap;
+  }
+  .cv-instructions {
+    gap: 10px;
+  }
+  .cv-prompt {
+    max-width: 50vw;
+  }
+  .cv-prompt:has(.cv-focus-button) {
+    max-width: 77vw;
+  }
+}
+@media (max-width: 760px) {
+  .cinema-stage {
+    --cv-slot: 44px;
+  }
+  .cv-show {
+    font-size: 0.875rem;
+  }
+  .cv-pass {
+    top: 65px;
+  }
+  .cv-tools {
+    inset-inline-end: var(--cv-edge);
+  }
+  .cv-instructions {
+    display: none;
+  }
+  .cv-notices {
+    max-width: 61vw;
+  }
+  .cv-prompt {
+    white-space: normal;
+    max-width: 76vw;
+  }
+  .cv-pouch {
+    left: auto;
+    inset-inline-end: 0;
+    translate: none;
+  }
+  .cv-pouch kbd {
+    display: none;
+  }
+  .cv-wheel {
+    width: 100%;
+  }
+  .cv-wheel kbd {
+    display: none;
+  }
+  .cv-mirror .cv-panel {
+    width: min(410px, 57vw);
+  }
+}
+@media (max-height: 540px) {
+  .cv-wheel {
+    min-width: 310px;
+  }
+  .cv-wheel kbd {
+    display: none;
+  }
+  .cv-instructions {
+    display: none;
+  }
+  .cinema-stage .cv-phone-close {
+    bottom: 1dvh;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cinema-stage :is(button, .cv-top, .cv-prompt, .cv-bottom, .cv-crosshair) {
+    transition: none !important;
+  }
+}

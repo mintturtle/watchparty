@@ -105,3 +105,24 @@ test('manual descriptions keep the authored narrative and scrub credential heade
   assert.match(redacted,/Video froze/);
   assert.doesNotMatch(redacted,/private-value/);
 });
+
+test('cinema diagnostic events keep fixed actions and timing without game or media data',async()=>{
+  const {safeReportLog}=await import('../reportPrivacy.ts');
+  const log=[
+    {event:'cinema.view',operation:42,phase:'recovered',reason:'context_lost',elapsedMs:714},
+    {event:'cinema.action',action:'ticket',phase:'completed',operation:43,elapsedMs:20},
+    {event:'cinema.show',phase:'countdown',revision:7},
+    {event:'cinema.sync',origin:'automatic',engine:'avplayer',phase:'resumed',positionMs:30,targetPositionMs:5600,buffered:false,paused:true},
+    {event:'cinema.sync',phase:'frame_ready',operation:110,elapsedMs:102},
+    {event:'cinema.sync',phase:'first_frame',operation:110,elapsedMs:115},
+    {event:'cinema.sync',phase:'frame_unavailable',operation:111,decoder:'software',codec:'hevc'},
+    {event:'cinema.action',phase:'cancelled',action:'enter',operation:112},
+    {event:'cinema.audio',phase:'focus'}
+  ];
+  const payload=log.map(item=>JSON.stringify({...item,room:'private-room',member:'private-id',
+    url:'private-url',message:'private-chat',x:3,z:4,microphone:'private-sound'})).join('\n');
+  const saved=safeReportLog(payload);
+  assert.deepEqual(saved.split('\n').map(line=>JSON.parse(line)),log);
+  assert.equal(saved,safeReportLog(saved));
+  assert.doesNotMatch(saved,/private/);
+});

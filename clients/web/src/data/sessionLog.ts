@@ -1,4 +1,5 @@
 const events = new Set([
+  'cinema.view', 'cinema.action', 'cinema.sync', 'cinema.show', 'cinema.audio',
   'voice.rtp', 'player.seek_phase', 'player.engine_event', 'player.media_event', 'room.sync_warning',
   'voice.signaling', 'voice.roster', 'voice.peer_created', 'voice.ice_state', 'voice.gathering', 'voice.negotiation', 'voice.retry', 'voice.signaling_retry', 'voice.closed',
   'player.source_attached',
@@ -52,7 +53,7 @@ const events = new Set([
   'window.error',
 ]);
 const states = new Set(
-  'invite respond commit cancel failed queued engine_start engine_done first_frame resumed settled superseded data_wait automatic user deadline operation_failure degraded stable have-local-offer have-remote-offer gathering complete played firstVideoRendered seeking seeked stalled suspend loadeddata loadedmetadata canplay progress pause waiting offer answer ice restart resume off requesting reconnecting settings party-manager room-preview party mse non_mse software native hevc other local remote idle empty connecting connected disconnected failed closed new checking completed loading playing paused buffering error ready active inactive ended waiting started stopped browser avplayer engine_failure startup_failure hidden visible online offline preview home room joining create join restore reset refresh profile leave GET POST PATCH DELETE APPLIED UNAVAILABLE'.split(
+  'frame_ready frame_deadline frame_unavailable cancelled context_lost recovered countdown enter classic ticket scan snack drink eat sip give throw look emote sit stand rise focus unfocus invite respond commit cancel failed queued engine_start engine_done first_frame resumed settled superseded data_wait automatic user deadline operation_failure degraded stable have-local-offer have-remote-offer gathering complete played firstVideoRendered seeking seeked stalled suspend loadeddata loadedmetadata canplay progress pause waiting offer answer ice restart resume off requesting reconnecting settings party-manager room-preview party mse non_mse software native hevc other local remote idle empty connecting connected disconnected failed closed new checking completed loading playing paused buffering error ready active inactive ended waiting started stopped browser avplayer engine_failure startup_failure hidden visible online offline preview home room joining create join restore reset refresh profile leave GET POST PATCH DELETE APPLIED UNAVAILABLE'.split(
     ' '
   )
 );

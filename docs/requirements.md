@@ -115,3 +115,19 @@ Confirmed chat connection recovery (2026-11-13):
 In browser profile settings, guests can upload a photo, crop it locally and save a compact WebP as their avatar. They can switch back to a character using the same picker.
 
 For remote on-demand web playback, target three playable seconds at startup and after a seek, with up to five minutes of background read-ahead where the player supports it. Show buffered intervals on the timeline and hold the picture during seek preparation. Returning to a retained interval should reuse available media.
+
+## Confirmed 3D cinema requirements (2026-12-29)
+
+1. The first party member to enter 3D creates a private companion cinema for the existing party. Friends may enter in first person or stay in Classic. Classic members appear as stationary avatars seated together at the back facing the cinema screen.
+2. Viewers can enter, buy a ticket and food, take a seat, talk with friends and watch the actual film on the auditorium screen. Focus opens fullscreen playback.
+3. When a movie is ready, cinema creation begins a shared two-minute countdown visible on each 3D viewer’s display and inside the venue. The film starts automatically at zero. For a film already playing, the cinema takes the owner’s position at the instant the countdown reaches zero. Classic viewers keep personal playback controls throughout. Nobody, including the owner, can pause, rewind or skip ahead in the cinema or Focus. Each device plays the film locally. When a connection problem causes drift, the server detects it and the affected viewer automatically returns to the current showing as playback recovers. Other viewers continue uninterrupted.
+4. Friends choose from a cast of characters and customize their colors, outfits and accessories at a mirror inside the cinema wardrobe. They can perform visible reactions and throw objects at each other.
+5. Everyone entering 3D starts outside and walks through the venue, including late arrivals. Each player gets a fresh allowance of pretend money per showing. A ticket must always be affordable. Buy it from the booth attendant and scan it at the auditorium door. Admission lasts across re-entry and all subsequent films in the same party cinema.
+6. Players can carry a snack and a drink together, eat, sip, hand items to friends, throw them and return for refills. Focus protects the viewer from physical interruptions.
+7. Players walk and sprint in first person with visible hands, automatically stepping over small obstacles. When knocked from a seat, they briefly see their avatar tumble in third person before returning to first person on the floor. They stand and climb back into their reserved seat. After a fall, protection from further hits lasts briefly. Focus provides full protection while active.
+8. In 3D, voice follows proximity, distance and obstructions such as walls and doors. Classic speakers sound clear in the auditorium and speak from their ghosts in the back row. Classic and Focus listeners hear the normal party call. Focus preserves movie audio and silences cinema effects.
+9. In 3D, players pull out an in-world phone to read and send messages in the shared party chat.
+10. Open the venue and sell tickets even before a movie has been selected. Start the shared two-minute countdown when the movie is ready. Switching to Classic resumes personal playback from the scene just watched. The cinema keeps running when everyone switches to Classic, preserving tickets and balances for the showing.
+11. The owner must confirm ending or replacing an active showing for everyone. A replacement gets a fresh two-minute countdown. At the end of a movie, bring up the lights and let everyone stay in the auditorium. Existing ticket holders can watch the next movie from their seats.
+
+See the [cinema specification](3d-cinema.md) for the detailed walkthrough.

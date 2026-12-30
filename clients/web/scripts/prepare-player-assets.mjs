@@ -83,6 +83,13 @@ function replaceMse(search, replacement) {
   if (mseBundle.split(search).length !== 2) throw new Error('AVPlayer VOD buffer patch no longer matches the pinned build');
   mseBundle = mseBundle.replace(search, replacement);
 }
+// A late audio or video updateend can arrive after the other track has
+// already ended the MediaSource, or after a source change detached it.
+// Guard both track creation paths. Leave an open source's EOF path intact.
+for (const task of ['e', 'f']) {
+  const end = '(' + task + '.mediaSource.endOfStream(),';
+  replaceMse(end, task + '.mediaSource.readyState!=="open"||' + end);
+}
 // Appending or removing data after early EOF reopens the existing MediaSource.
 replaceMse('return async()=>{var i,d;await this.syncToKeyframe(t);', 'let opened=false;return async()=>{var i,d;if(opened)return;opened=true;await this.syncToKeyframe(t);');
 replaceMse('cacheDuration:BigInt(Math.floor(500))', 'cacheDuration:BigInt(t.remoteVod ? 3000 : 500)');

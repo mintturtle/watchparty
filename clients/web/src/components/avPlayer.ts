@@ -129,6 +129,17 @@ export class AvMedia implements PlayerMedia {
   }
 
   get softwarePlayback() { return this.localHevc && this.player?.isMSE() === false; }
+  get preparingPlayback() { return this.previewing; }
+
+  /** Read only on a cinema playback transition. Contains no stream metadata. */
+  presentation() {
+    const hevc = this.player?.getStreams().some(s => s.mediaType === 'Video' && s.codecparProxy.codecId === hevcCodecId);
+    return {
+      engine: 'avplayer', video: this.video(),
+      decoder: this.softwarePlayback ? 'software' : this.player?.isMSE() ? 'mse' : 'non_mse',
+      codec: hevc === undefined ? undefined : hevc ? 'hevc' : 'other',
+    } as const;
+  }
 
   private codecResource(type: string, codecId?: number) {
     if (!this.localHevc) return null;

@@ -24,7 +24,7 @@ export interface VideoPlayerProps {
   syncBridge?: MutableRefObject<PlayerSyncBridge | null>;
   syncLocked?: boolean;
   syncOverlay?: ReactNode;
-  onReport: (positionMs: number, playing: boolean) => void;
+  onReport: (positionMs: number, playing: boolean, durationMs?: number) => void;
   onNotify: (message: string) => void;
   syncTarget?: { requestId: string; positionMs: number };
   onState?: (state: StreamStatus) => void;
@@ -92,9 +92,14 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
   useEffect(() => {
     if(!syncBridge)return;
     const bridge:PlayerSyncBridge={sessionId,
+      presentation:()=>({
+        source:localFile?'local':'remote',
+        ...(engineRef.current?.presentation() ?? {engine:'browser' as const,decoder:'native' as const,video:videoRef.current}),
+      }),
+      audioMuted:(value)=>{const m=media();if(m && value!==undefined && m.muted!==value)m.muted=value;return m?.muted??false;},
       info:()=>{const m=media();let bufferedUntilMs=0;
         if(m)for(let i=0;i<m.buffered.length;i++)if(m.buffered.start(i)<=m.currentTime+.1&&m.buffered.end(i)>=m.currentTime)bufferedUntilMs=m.buffered.end(i)*1000;
-        return {positionMs:(m?.currentTime??0)*1000,durationMs:(m?.duration??NaN)*1000,playing:!!m&&!m.paused,paused:!!m?.paused,seeking:!!m?.seeking,ready:(m?.readyState??0)>=3,localFileOpened:!!localFile && !!engineRef.current && Number.isFinite(m?.duration),error:!!m?.error,bufferedUntilMs,seekable:engineRef.current?.canSeek ?? !!m?.seekable.length};},
+        return {positionMs:(m?.currentTime??0)*1000,durationMs:(m?.duration??NaN)*1000,playing:!!m&&!m.paused,paused:!!m?.paused,seeking:!!m?.seeking,ready:(m?.readyState??0)>=3,localFileOpened:!!localFile && !!engineRef.current && Number.isFinite(m?.duration),preparingPlayback:engineRef.current?.preparingPlayback,error:!!m?.error,bufferedUntilMs,seekable:engineRef.current?.canSeek ?? !!m?.seekable.length};},
       pause:async()=>{await media()?.pause();},play:async()=>{const m=media();if(!m)throw Error('PLAYER_UNAVAILABLE');await m.play();},
       prepare:async(positionMs)=>{const engine=engineRef.current;if(engine)await engine.prepareForSync(positionMs);else{const m=media();await m?.pause();if(m)m.currentTime=positionMs/1000;}},
       seek:(positionMs)=>{const m=media();if(m)m.currentTime=positionMs/1000;},
@@ -406,7 +411,7 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
         if (active) fail(navigator.onLine ? t("Unable to load this video. The source may block access or use an unsupported format. Retry or use browser playback.") : t("You are offline. Reconnect, then retry the video."));
       });
       if (!localFile) watchStartup();
-      const timer = window.setInterval(() => { const report = playbackReport(engine); if (active && !failed && !retryPlayback.current && report) callbacks.current.onReport(report.positionMs, report.playing); }, 1000);
+      const timer = window.setInterval(() => { const report = playbackReport(engine); if (active && !failed && !retryPlayback.current && report) callbacks.current.onReport(report.positionMs, report.playing, engine.duration * 1000); }, 1000);
       return () => { active = false; window.clearTimeout(startupTimer); window.clearInterval(timer); engine.destroy(); engineRef.current = null; };
     }
     diagnosticEvent('player.source_attached', { engine: 'browser', source: localFile ? 'local' : 'remote' });
@@ -467,7 +472,7 @@ function MediaPlayer({ url, localFile, sessionId, syncBridge, syncLocked, syncOv
       // preload, suspend, and then reopen the source to start buffering.
       start();
     }
-    const timer = window.setInterval(() => { const report = playbackReport(video); if (active && !failed && !retryPlayback.current && report) callbacks.current.onReport(report.positionMs, report.playing); }, 1000);
+    const timer = window.setInterval(() => { const report = playbackReport(video); if (active && !failed && !retryPlayback.current && report) callbacks.current.onReport(report.positionMs, report.playing, video.duration * 1000); }, 1000);
     return () => {
       active = false; window.clearInterval(timer); listeners.forEach(([event, listener]) => video.removeEventListener(event, listener));
       video.textTracks.removeEventListener('addtrack', nativeTracks); video.textTracks.removeEventListener('removetrack', nativeTracks);

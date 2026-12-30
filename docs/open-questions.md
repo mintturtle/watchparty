@@ -188,3 +188,17 @@ Resolved questions are preserved with their answers for traceability.
 - [Resolved, DD-075] Selected copies are device-only; refresh requires reselection, reconnect preserves the same session's copy. New selectors privately catch up after commitment. Source replacement is atomic and owner/revision checked.
 - [Resolved, DD-075] Side-by-side source tiles, direct system pickers and snackbar-only failure restoration are approved. No content/filename equality validation is requested; a successful seek into different content is permitted.
 - Android and desktop platform playback retain their codec capabilities.
+
+## 3D cinema
+
+- [Resolved] First entry into 3D opens one companion cinema in the existing party. With a film ready, a two-minute countdown appears on each 3D viewer’s display and inside the venue. The movie starts automatically at zero. Nobody can pause or seek in 3D or Focus. Classic keeps its personal controls.
+- [Resolved] Open the venue and sell tickets before movie selection. For a movie in progress, take the owner’s position at countdown zero. Returning to Classic resumes at the scene just watched.
+- [Resolved] An empty cinema keeps running. The owner confirms ending or replacing a showing for everyone. A new film gets a fresh countdown. Tickets carry over and viewers can stay seated after the lights come up.
+- [Resolved] *Ultimate Theater Simulator* guides the whole 3D presentation, including characters, environments, controls and menus. The earlier reference remains relevant to the social gestures.
+- [Resolved] Everyone walks from outside, even late. Players receive pretend money per showing, buy a ticket from the booth character and scan at the door. Re-entry is free. Classic ghosts sit together at the back.
+- [Resolved] A snack and a drink can be carried together, consumed, shared, thrown and refilled. Hits can knock viewers out of their seats. Focus protects them.
+- [Implementation defaults] Grant 25 coins, reserve five for an unpurchased ticket, charge four for a tub, three for a cup and one for a refill. Voluntary standing frees a seat. A disconnected player has 15 seconds to resume the same visit.
+- [Resolved] Use a cast and a wardrobe mirror for colors, outfits and accessories. Walk and sprint with visible hands and automatic step-over. Use the reference game’s emote approach. Show falls briefly in third person, return to first person on the floor and hold the seat during recovery.
+- [Resolved] Proximity voice fades behind walls and doors in 3D. Classic voices come from back-row ghosts. Classic and Focus hear normal party voice. Focus mutes cinema effects. Use an in-world phone for shared chat. Only brief protection follows a fall, with full protection in Focus.
+
+The [cinema specification](3d-cinema.md) covers controls, recovery and acceptance. A future multi-process deployment would need shared transient cinema state or routing that keeps a party on one server.

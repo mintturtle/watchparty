@@ -737,3 +737,43 @@ The integrated web player prepares about three seconds of playable audio and vid
 ### 2026-12-24: Runtime diagnostics are a core product requirement
 
 Player, voice, synchronization and connection operations must produce structured, privacy-filtered incident timelines in existing session reports. Seek measurements distinguish engine completion, frame readiness and actual displayed-frame callbacks, with monotonic durations and local operation IDs. Sync warnings are recorded at display time with their trigger and connection state. Reports include build metadata. Sample repeated metrics and bound retained history. Never collect media URLs/names, voice audio, SDP, candidate addresses or credentials. Android sync-card layout capture is outside this change.
+
+## Private cinema showings (2026-12-29)
+
+Any member’s first entry into 3D creates the party’s private companion cinema if it does not already exist. With a movie ready, creation starts a shared two-minute countdown visible both on the 3D viewer’s display and in the venue. Later entrants join the remaining countdown or the showing in progress. The film begins automatically at zero. Friends who stay in Classic appear as stationary avatars watching the screen. In 3D, customizable avatars, visible reactions and throwing objects at friends are central to social play.
+
+In 3D and Focus, uninterrupted playback and automatic recovery from network drift take precedence over local playback controls and the voluntary sync rules in DD-059. Even the owner cannot pause, rewind or skip ahead. Playback stays on each device. The server detects drift and the affected player catches up automatically while others continue. Classic viewers retain their personal playback controls. A mid-film showing starts from the owner’s position and then runs independently of Classic playback. Sample that position when the two-minute countdown reaches zero. See the [cinema specification](3d-cinema.md).
+
+### Cinema art direction
+
+The current 3D visual reference is [Ultimate Theater Simulator](https://store.steampowered.com/app/1541370/Ultimate_Theater_Simulator/). Use original watchparty buildings, human characters, props, screen art, materials and lighting. Apply the same first-person simulator direction to the HUD, menus, phone, wardrobe, control prompts and Focus. This supersedes the earlier *Guilty as Sock!* art direction. Keep the agreed social mechanics and gesture set. Classic retains its existing interface with a single entry button on desktop web.
+
+### Cinema admission and physical play
+
+All 3D arrivals start outside and walk through the venue, even mid-film. Each showing grants a fresh pretend allowance with enough for admission. Buy a ticket from a character at the booth, scan it at the auditorium door and re-enter free throughout the life of that party cinema. Friends in Classic sit together as ghosts at the back. This replaces the draft suggestion that a ghost would keep the viewer’s previous seat.
+
+A player can carry one snack and one drink, consume either, pass or throw items, and return for refills. Physical comedy includes falling out of a seat and having to climb back in. Focus protects the viewer’s seat, camera and movie from impacts.
+
+### Cinema characters and movement
+
+Players choose a cast member and change colors, outfits and accessories in front of a mirror in the cinema wardrobe. Use the player-triggered reactions documented in the [reference game’s Steam achievements](https://steamcommunity.com/achievements/3400930) as the basis for original cinema gestures. The [cinema specification](3d-cinema.md#appearance-expression-and-visual-direction) lists the available gestures and customization choices.
+
+Walking and sprinting are first person with visible hands and automatic steps over small obstacles. A knockdown briefly shows the player’s tumble in third person. The camera returns to first person at floor level. Reserve the seat as the player stands up and climbs back in. Focus prevents knockdown.
+
+### Cinema voice, phone and recovery
+
+Mix the existing opt-in party call according to each listener’s view. In 3D, use directional proximity voice that fades behind walls and doors. Classic speakers are clearly audible from their ghosts in the back row of the auditorium. Classic and Focus listeners hear normal party conversation regardless of location. Focus keeps movie audio and silences cinema effects. Distance is an audio effect and cannot guarantee privacy.
+
+Use an in-world phone for the shared room chat in 3D. A fall grants brief protection from further hits. Focus provides continuing protection while active. See [voice and phone](3d-cinema.md#voice-and-phone) for the listener rules.
+
+### Cinema continuity across movies
+
+The venue opens before a movie is chosen. Tickets are available immediately and remain valid across movies in the same cinema. Spending money refreshes per showing. Start the two-minute countdown when a movie is ready. Returning to Classic restores personal controls at the scene just watched. When all viewers switch to Classic, the cinema keeps time and preserves tickets and balances.
+
+Ending or replacing the current showing requires the owner to confirm its effect on everyone. A replacement gets a new countdown. After the credits, raise the lights and let friends stay seated through the next showing without another purchase or scan.
+
+### Desktop cinema implementation
+
+Start on desktop web with keyboard and mouse. Use Three.js, Rapier and original Blender assets. Extend authenticated room connections in the existing Node service. The server owns seats, purchases, hits and the cinema clock. See the [cinema contract](cinema-contract.md).
+
+Implementation defaults for the first playable build are 25 coins per showing, five for a ticket, four for popcorn, three for soda and one for a refill. Protect a fallen player for four seconds. Hold the chair during recovery or a brief disconnect. A voluntary stand immediately frees the seat. The [specification](3d-cinema.md) identifies these values separately from the product requirements.

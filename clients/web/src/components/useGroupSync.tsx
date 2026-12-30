@@ -44,7 +44,7 @@ export function useGroupSync(o:Options) {
    stateRef.current=null;setState(null);setOpen(false);setEngaged(false);saved.current=null;attempt.current='';prepared.current='';applied.current='';version.current=-1;
  },[session,o.identityId]);
  useEffect(()=>{
-   const frame=o.frame;if(!frame)return;const next=frame.state;
+   const frame=o.frame;if(!frame || o.connection.current?.inCinema)return;const next=frame.state;
    if(next&&next.streamSessionId!==session)return;
    if(next&&stateRef.current&&next.requestId!==stateRef.current.requestId&&next.createdAtMs<stateRef.current.createdAtMs)return;
    if(next&&stateRef.current?.requestId===next.requestId&&next.revision<=version.current)return;
@@ -64,6 +64,7 @@ export function useGroupSync(o:Options) {
  // Admission catches up once. Presence snapshots and reconnects never reset it.
  useEffect(()=>{
    const pending=join.current,player=bridge.current,s=stateRef.current;
+   if(o.connection.current?.inCinema){pending.session='';return;}
    if(!pending.session)return;
    if(pending.session!==session||activeSync(s)&&s?.participants.some(p=>p.membershipId===self?.membershipId&&p.response==='ACCEPTED')){pending.session='';return;}
    if(s?.phase==='PREPARING'||s?.phase==='SCHEDULED'||!o.connected||!player||player.sessionId!==session)return;
@@ -133,6 +134,12 @@ export function useGroupSync(o:Options) {
    await invoke('respond',{response});if(response==='WITHDRAWN'){setOpen(false);await restore(o.localFile?false:true);if(o.localFile)o.localFile.clear();}if(response==='DECLINED'){setOpen(false);o.localFile?.clear();}
  });
  useEffect(()=>{
+   if(o.connection.current?.inCinema){
+     // Returning from a showing continues that same scene. A file opened in 3D
+     // has already joined a timeline and is not a new Classic admission.
+     if(o.localFile?.selectedName)localAccepted.current=session;
+     return;
+   }
    const local=o.localFile,s=stateRef.current;
    if(!local?.selectedName){localAccepted.current='';return;}
    if(s?.participants.some(p=>p.membershipId===self?.membershipId&&p.response==='ACCEPTED')){localAccepted.current=session;return;}

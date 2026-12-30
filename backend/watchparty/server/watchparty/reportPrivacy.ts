@@ -4,6 +4,7 @@ import { serviceCodes } from './diagnostics.ts';
 // The same projection is applied to queued reports immediately before delivery.
 const events = new Set(
   `
+cinema.view cinema.action cinema.sync cinema.show cinema.audio
 app.started app.connectivity app.pageshow app.visibility screen.state console.warn console.error
 auth.accepted auth.failure auth.rejected auth.response auth.start auth.create auth.refresh auth.reset auth.profile
 http.attempt http.attempt_response http.complete http.failure http.response http.start http.transport_failure http.cancelled http.decode_failure
@@ -38,6 +39,12 @@ const labelKeys = new Set(
     ' '
   )
 );
+// Keep the pre-existing report vocabulary unchanged for Classic and native.
+const cinemaNumbers = new Set('positionMs targetPositionMs bufferedMs seekId syncId readyState'.split(' '));
+const cinemaFlags = new Set('seeking paused buffered superseded'.split(' '));
+const cinemaLabels = new Set(
+  'frame_ready frame_deadline frame_unavailable cancelled context_lost recovered countdown enter classic ticket scan snack drink eat sip give throw look emote sit stand rise focus unfocus automatic user deadline engine_start engine_done first_frame superseded resumed operation_failure pause'.split(' ')
+);
 const route =
   /^\/v1\/(?:rooms(?:\/\[room\](?:\/(?:preview|join|leave|end|snapshot|realtime-ticket|bug-reports|stream\/(?:start|abort)|voice\/config|chat\/messages))?)?|guest-sessions(?:\/(?:refresh|reset|revoke|profile))?|bug-reports)$/;
 const operations = new Set(
@@ -48,10 +55,12 @@ const operations = new Set(
 function safeRecord(input: Record<string, unknown>) {
   if (typeof input.event !== 'string' || !events.has(input.event)) return undefined;
   const result: Record<string, unknown> = { event: input.event };
+  const cinema=input.event.startsWith('cinema.');
+  const sync=input.event==='cinema.sync';
   for (const [key, value] of Object.entries(input)) {
-    if (numbers.has(key) && typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
+    if ((numbers.has(key) || (cinema && key==='recordedMs') || (sync && cinemaNumbers.has(key))) && typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
       result[key] = value;
-    else if (flags.has(key) && typeof value === 'boolean') result[key] = value;
+    else if ((flags.has(key) || (sync && cinemaFlags.has(key))) && typeof value === 'boolean') result[key] = value;
     else if (typeof value === 'string') {
       if (key === 'route')
         result.route = route.test(value) || value === '[socket-handshake]' ? value : '[other]';
@@ -62,7 +71,8 @@ function safeRecord(input: Record<string, unknown>) {
         )
       )
         result.frame = value;
-      else if (labelKeys.has(key) && (labels.has(value) || (key === 'code' && serviceCodes.has(value))))
+      else if ((labelKeys.has(key) || (cinema && (key==='phase'||key==='origin'))) &&
+        (labels.has(value) || (cinema && cinemaLabels.has(value)) || (key === 'code' && serviceCodes.has(value))))
         result[key] = value;
       else if (key === 'operation' && input.event === 'exception.handled') {
         const family = value.split('.')[0].toLowerCase();

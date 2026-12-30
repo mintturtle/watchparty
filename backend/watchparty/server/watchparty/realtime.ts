@@ -1,3 +1,4 @@
+import { CinemaService } from './cinemaService.ts';
 import { logHandledException } from './diagnostics.ts';
 import { Server, type Socket } from "socket.io";
 import type { Server as HttpServer } from "node:http";
@@ -33,6 +34,7 @@ interface Report {
   position: number;
   playing: boolean;
   received: number;
+  durationMs?: number;
 }
 export function failure(error: unknown) {
   const e =
@@ -47,6 +49,7 @@ export class Realtime {
   readonly tickets = new Map<string, Ticket>();
   readonly connections = new Map<string, Connection>();
   readonly reports = new Map<string, Report>();
+  readonly cinema = new CinemaService(this.reports);
   private readonly startedSources = new Map<string, string>();
   readonly groupSync = new GroupSync((roomId, state) => {
     for (const conn of this.connections.values()) if (conn.roomId === roomId && conn.ready) conn.socket.emit("sync.state", { serverTimeMs: Date.now(), state });
@@ -115,12 +118,14 @@ export class Realtime {
       this.removeMember(id);
     };
     rooms.onRoomClosed = (id) => {
+      this.cinema.clear(id);
       this.clearReports(id);
       this.groupSync.invalidate(id,"ROOM_CLOSED");
       for (const [secret, t] of this.tickets)
         if (t.roomId === id) this.tickets.delete(secret);
     };
     rooms.onStreamChanged = (id, stream) => {
+      this.cinema.source(id,stream);
       this.clearReports(id);
       const current = this.groupSync.state(id);
       // Outbox delivery can win the race with the HTTP post-commit callback.
@@ -192,6 +197,18 @@ export class Realtime {
         .catch((handledError) => {
           logHandledException("realtime.connect.2", handledError); });
     });
+    this.cinema.attach({
+      id:key, roomId:conn.roomId, socket,
+      valid:()=>!this.closing && socket.connected && conn.ready && conn.protected &&
+        this.connections.get(key)===conn && conn.session.expiresAt>Date.now() && conn.verifiedUntil>Date.now(),
+      authorize:()=>this.authorize(conn),
+      snapshot:()=>this.rooms.snapshot(conn.uid,conn.roomId),
+      busy:()=>{
+        const sync=this.groupSync.state(conn.roomId);
+        return !!sync && ['PREPARING','SCHEDULED','INVITING'].includes(sync.phase) &&
+          sync.participants.some(p=>p.membershipId===key && p.response==='ACCEPTED');
+      },
+    });
     socket.on(
       "auth.refresh",
       (body, ack) =>
@@ -234,8 +251,12 @@ export class Realtime {
           if (
             state.stream.state !== "ACTIVE" ||
             state.stream.sessionId !== body.streamSessionId
-          )
+          ) {
+            // A final periodic report can cross a source replacement. Its
+            // correction no longer applies to the cinema's new projection.
+            if (this.cinema.active(conn.roomId,key)) return { accepted:false };
             throw new ApiError(409, "STALE_STREAM_REVISION");
+          }
           conn.lastReport = Date.now();
           this.reports.set(key, {
             roomId: conn.roomId,
@@ -244,7 +265,9 @@ export class Realtime {
             position: body.positionMs,
             playing: body.playing,
             received: Date.now(),
+            ...(Number.isSafeInteger(body.durationMs) ? {durationMs:body.durationMs} : {}),
           });
+          this.cinema.report(conn.roomId,key,this.reports.get(key)!);
           return { accepted: true };
         }),
     );
@@ -281,12 +304,13 @@ export class Realtime {
     for (const name of ["sync.invite","sync.respond","sync.commit","sync.cancel","sync.ready","sync.failed"]) {
       socket.on(name, (body, ack) => void this.command(conn,body,ack,async () => {
         await this.authorize(conn);
+        if(this.cinema.active(conn.roomId,key))throw new ApiError(409,"SYNC_IN_PROGRESS");
         if(!body || typeof body.requestId!=="string" || !body.requestId || body.requestId.length>128 || typeof body.streamSessionId!=="string")throw new ApiError(400,"INVALID_JSON");
         const active=await this.rooms.active(conn.uid,conn.roomId,key,"room",conn.generation);
         const snapshot=await this.rooms.snapshot(conn.uid,conn.roomId);
         if(!socket.connected || this.connections.get(key)!==conn)throw new ApiError(401,"SESSION_EXPIRED");
         if(active.stream.state!=="ACTIVE" || active.stream.sessionId!==body.streamSessionId || snapshot.stream.sessionId!==body.streamSessionId || snapshot.stream.revision!==active.stream.revision)throw new ApiError(409,"STALE_STREAM_REVISION");
-        const ctx:SyncContext={roomId:conn.roomId,membershipId:key,isOwner:active.membership.isOwner,streamSessionId:body.streamSessionId,streamRevision:active.stream.revision,localFile:snapshot.stream.sourceKind==="LOCAL_FILE",members:snapshot.members.filter(m=>m.present && this.connections.get(m.membershipId)?.ready).map(m=>m.membershipId)};
+        const ctx:SyncContext={roomId:conn.roomId,membershipId:key,isOwner:active.membership.isOwner,streamSessionId:body.streamSessionId,streamRevision:active.stream.revision,localFile:snapshot.stream.sourceKind==="LOCAL_FILE",members:snapshot.members.filter(m=>m.present && this.connections.get(m.membershipId)?.ready && !this.cinema.visiting(conn.roomId,m.membershipId)).map(m=>m.membershipId)};
         let value;
         if(name==="sync.invite"){this.validatePlayback(body);value=this.groupSync.invite(ctx,body.requestId,body.positionMs);}
         else if(name==="sync.respond")value=this.groupSync.respond(ctx,body.requestId,body.response);
@@ -308,7 +332,7 @@ export class Realtime {
     );
     socket.onAny((name, ...args) => {
       if (
-        !["auth.refresh", "playback.report", "sync.request", "sync.clock", "sync.invite", "sync.respond", "sync.commit", "sync.cancel", "sync.ready", "sync.failed", "ack"].includes(
+        !["cinema.action", "cinema.move", "auth.refresh", "playback.report", "sync.request", "sync.clock", "sync.invite", "sync.respond", "sync.commit", "sync.cancel", "sync.ready", "sync.failed", "ack"].includes(
           name,
         )
       ) {
@@ -337,6 +361,7 @@ export class Realtime {
         return;
       }
       conn.sequence = attached.snapshot.sequence;
+      for (const member of attached.snapshot.members) this.cinema.join(conn.roomId,member);
       socket.emit("snapshot", attached.snapshot);
       conn.ready = true;
       socket.emit("sync.state", {serverTimeMs:Date.now(),state:this.groupSync.state(conn.roomId)});
@@ -469,7 +494,10 @@ export class Realtime {
     if (event.topic === "room.closed") conn.socket.disconnect();
   }
   private async publish(event: DurableEvent) {
+    if (event.topic === "member.joined") this.cinema.join(event.roomId,event.payload.member);
+    if (event.topic === "member.left") this.cinema.remove(event.roomId,event.payload.member.membershipId);
     if (event.topic === "room.closed") {
+      this.cinema.clear(event.roomId);
       this.clearReports(event.roomId);
       this.startedSources.delete(event.roomId);
       for (const [secret, ticket] of this.tickets)
@@ -498,7 +526,7 @@ export class Realtime {
       }
       // The outbox can contain an older start followed by an abort/replacement.
       if (snapshot.stream.state !== "ACTIVE" || snapshot.stream.sessionId !== event.payload.streamSessionId || snapshot.stream.revision !== event.payload.revision) return;
-      const members = snapshot.members.filter(m => m.present && this.connections.get(m.membershipId)?.ready);
+      const members = snapshot.members.filter(m => m.present && this.connections.get(m.membershipId)?.ready && !this.cinema.visiting(event.roomId,m.membershipId));
       const owner = members.find(m => m.isOwner);
       if (!owner) return;
       this.startedSources.set(event.roomId, snapshot.stream.sessionId);
@@ -512,6 +540,8 @@ export class Realtime {
       if (r.roomId === roomId) this.reports.delete(id);
   }
   removeMember(id: string) {
+    const member = this.connections.get(id);
+    if (member) this.cinema.remove(member.roomId,id);
     this.reports.delete(id);
     for (const [secret, t] of this.tickets)
       if (t.membershipId === id) this.tickets.delete(secret);
@@ -619,6 +649,7 @@ export class Realtime {
   }
   quiesce() {
     this.closing = true;
+    this.cinema.close();
     if (this.timer) clearTimeout(this.timer);
     for (const connection of this.connections.values())
       connection.socket.disconnect();

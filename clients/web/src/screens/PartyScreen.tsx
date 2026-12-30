@@ -1,3 +1,5 @@
+import { CinemaGate } from '../cinema/CinemaGate';
+import type { CinemaLink } from '../cinema/contracts';
 import { SyncHelp } from '../components/SyncHelp';
 import { publicLinkOrigin } from '../data/config';
 import { logHandledException } from '../data/sessionLog';
@@ -72,6 +74,7 @@ function formatTime(value: number) {
 }
 
 export interface LivePartyControls {
+  cinema?: CinemaLink;
   groupSync?: GroupSyncUi;
   chat?: ChatControls;
   connected: boolean;
@@ -82,7 +85,7 @@ export interface LivePartyControls {
   onSync: () => void | Promise<void>;
   syncing: boolean;
   syncTarget?: { requestId: string; positionMs: number };
-  onReport: (positionMs: number, playing: boolean) => void;
+  onReport: (positionMs: number, playing: boolean, durationMs?: number) => void;
 }
 export interface MediaSourceControls { local:boolean; active:boolean; url:string; file?:File; fileName:string; name:string; busy:boolean; choose():void; replaceFile():void; replace(url:string):Promise<void>; state(status:StreamStatus):void }
 interface PartyScreenProps {
@@ -120,6 +123,7 @@ export function PartyScreen({
   localFilePreview,
   mediaSource,
 }: PartyScreenProps) {
+  const [cinemaOpen,setCinemaOpen]=useState(false);
   const [chooseSourceOpen,setChooseSourceOpen]=useState(false);
   useEffect(()=>setChooseSourceOpen(false),[party.streamSessionId]);
   const [bugReportOpen, setBugReportOpen] = useState(false);
@@ -255,6 +259,10 @@ export function PartyScreen({
         onToggleTheme={onToggleTheme}
         actions={
           <>
+            {live?.cinema && mediaSource && <button type="button" className="cinema-entry md-button md-button--tonal"
+              aria-label={t('Enter 3D cinema')} data-tooltip={t('Enter 3D cinema')}
+              disabled={!live.connected || live.leaving || live.groupSync?.locked || live.groupSync?.committed}
+              onClick={()=>setCinemaOpen(true)}>3D</button>}
             <IconButton
               icon={UserPlus}
               label={t("Invite friends")}
@@ -304,7 +312,7 @@ export function PartyScreen({
               ownerName={party.ownerName}
             />
           ) : live ? (
-            <VideoPlayer syncBridge={live.groupSync?.bridge} syncLocked={live.groupSync?.locked} syncOverlay={live.groupSync?.overlay} localFile={mediaSource?.file} url={mediaSource?.local ? mediaSource.url : party.streamUrl} sessionId={party.streamSessionId || ''} onReport={live.onReport} onNotify={onNotify} onState={status=>{onSetStreamStatus(status);mediaSource?.state(status);}} syncTarget={live.syncTarget} onSync={() => void live.onSync()} syncDisabled={!live.connected || live.syncing} onToggleMic={toggleMic} micMuted={voiceMuted} micLabel={voiceLabel} />
+            <VideoPlayer syncBridge={live.groupSync?.bridge} syncLocked={cinemaOpen || live.groupSync?.locked} syncOverlay={cinemaOpen ? null : live.groupSync?.overlay} localFile={mediaSource?.file} url={mediaSource?.local ? mediaSource.url : party.streamUrl} sessionId={party.streamSessionId || ''} onReport={live.onReport} onNotify={onNotify} onState={status=>{onSetStreamStatus(status);mediaSource?.state(status);}} syncTarget={live.syncTarget} onSync={() => void live.onSync()} syncDisabled={cinemaOpen || !live.connected || live.syncing} onToggleMic={toggleMic} micMuted={voiceMuted} micLabel={voiceLabel} />
           ) : (
             <CinemaPlayer
               locked={syncPreview?.locked}
@@ -405,7 +413,10 @@ export function PartyScreen({
       {chatPreview?.placement === 'floating' && chatPreview.content}
 
       {mediaSource&&<ChooseVideoDialog open={chooseSourceOpen} busy={mediaSource.busy||!live?.connected} close={()=>setChooseSourceOpen(false)} file={mediaSource.replaceFile} stream={mediaSource.replace}/>}
-      {live?.groupSync?.dialog}
+      {!cinemaOpen && live?.groupSync?.dialog}
+      {cinemaOpen && live?.cinema && mediaSource && <CinemaGate party={party} live={live}
+        source={mediaSource} link={live.cinema} status={streamStatus} start={onStartStream}
+        end={onAbort} close={()=>setCinemaOpen(false)} notify={onNotify}/>}
       <BugReportDialog open={bugReportOpen} roomId={party.id} enabled={!!live} onClose={() => setBugReportOpen(false)} onSent={() => onNotify(t("Bug report sent. Thank you."))} />
       <Dialog
         open={inviteOpen}

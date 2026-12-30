@@ -228,6 +228,11 @@ export class MeshVoice {
     }
   }
 
+  /** The optional cinema mix only touches existing remote outputs. */
+  forEachRemoteAudio(visit: (id:string, element:HTMLAudioElement) => void) {
+    for (const [id,peer] of this.peers) visit(id,peer.audio)
+  }
+
   /** Call directly from a click when the browser blocks remote audio autoplay. */
   async resumeAudio() {
     const run = this.run

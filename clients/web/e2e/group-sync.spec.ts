@@ -7,7 +7,7 @@ for(const compact of [false,true])test(`live group sync: ${compact?'compact dark
  const contexts:BrowserContext[]=[];
  const errors:string[]=[];const forbiddenAuthHosts:string[]=[];
  try {
-  const media=await readFile('e2e/fixtures/player-mkv/movie.mp4');
+  const media=await readFile('e2e/fixtures/player-mkv/sync-long.mp4');
   for(let i=0;i<3;i++){
    const context=await browser.newContext({viewport:compact?{width:360,height:800}:{width:1280,height:800}});contexts.push(context);
    await context.route('https://media.example.test/sync.mp4',route=>{
@@ -24,7 +24,12 @@ for(const compact of [false,true])test(`live group sync: ${compact?'compact dark
   for(const p of [guest,declined]){await p.goto(`/?invite=${code}`);await p.getByRole('button',{name:'Join party',exact:true}).click();await expect(p.getByRole('textbox',{name:'Message the party',exact:true})).toBeEnabled();}
   await owner.getByRole('textbox',{name:'Direct video URL',exact:true}).fill('https://media.example.test/sync.mp4');await owner.getByRole('button',{name:'Start stream',exact:true}).click();
   for(const p of [owner,guest,declined])await expect.poll(()=>p.locator('video:not([hidden])').evaluate((v:HTMLVideoElement)=>v.readyState),{timeout:25000}).toBeGreaterThanOrEqual(3);
-  await owner.locator('video:not([hidden])').evaluate((v:HTMLVideoElement)=>{v.currentTime=1;return v.play()});
+  // A new URL automatically prepares and starts all participants. An
+  // explicit invitation is available once that first countdown has ended.
+  await Promise.all([owner,guest,declined].map(p=>expect.poll(
+    ()=>p.locator('video:not([hidden])').evaluate((v:HTMLVideoElement)=>!v.paused && v.currentTime>.1),
+    {timeout:25000}
+  ).toBe(true)));
   await owner.getByRole('button',{name:'Sync to room',exact:true}).first().click();
   await expect(owner.getByRole('dialog')).toContainText('Sync together');
   expect(await owner.locator('video:not([hidden])').evaluate((v:HTMLVideoElement)=>v.paused)).toBe(false);
