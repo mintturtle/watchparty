@@ -32,7 +32,7 @@ export async function start(configuration: Config = config()) {
     ownershipLost = true;
     application?.drain();
     rooms?.drain();
-    realtime?.quiesce();
+    realtime?.quiesce(false);
     voice?.drain();
     console.error(JSON.stringify({ event: "runtime_ownership_lost" }));
   };
@@ -134,6 +134,8 @@ export async function start(configuration: Config = config()) {
     });
     server = createServer(application.app);
     realtime = new Realtime(server, rooms, auth, configuration.namespacePrefix);
+    // A failed cinema restore is retried on entry without preventing Classic startup.
+    await realtime.cinema.recover().catch(error => logHandledException("main.cinema", error));
     voice = new MeshVoice(realtime.io, rooms, auth, configuration);
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error) => {

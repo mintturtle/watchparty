@@ -187,3 +187,64 @@ test(
     }
   }
 );
+
+test(
+  'a fresh API process restores the same venue from PostgreSQL before reconnecting',
+  {
+    skip: process.env.WATCHPARTY_INTEGRATION !== 'true',
+    timeout: 30000,
+  },
+  async t => {
+    const settings = { ...config(), port: 0 };
+    let app = await start(settings);
+    const user = await app.auth!.create({ name: 'Viewer', avatar: 'comet', language: 'en' });
+    const room = (await app.rooms!.create(user.identity.id, 'Recovery')).body.room;
+    const connect = async () => {
+      const session = await app.auth!.verify(user.accessToken);
+      const ticket = await app.realtime!.ticket(user.identity.id, session, room.id);
+      const base = 'http://127.0.0.1:' + (app.server!.address() as { port: number }).port;
+      const socket = io(base + ticket.namespace, {
+        transports: ['websocket'],
+        reconnection: false,
+        auth: { ticket: ticket.ticket, protocolVersion: 3 },
+      });
+      await new Promise<void>((resolve, reject) => {
+        socket.once('snapshot', () => resolve());
+        socket.once('connect_error', reject);
+      });
+      return socket;
+    };
+    try {
+      const original = await connect();
+      await app.rooms!.stream(user.identity.id, room.id, 'start', { url: 'https://example.test/a.mp4' });
+      const look = { cast: 1, color: 2, outfit: 1, accessory: 2 };
+      const first = await action(original, 'enter', { look });
+      assert.ok(first.ok, first.reason);
+      await app.realtime!.cinema.flush();
+      const saved = await app.db.query('SELECT state FROM cinema_checkpoints WHERE room_id=$1', [room.id]);
+      assert.equal(saved.rows[0].state.world.show.startsAt, first.frame.show.startsAt);
+      assert.ok(!JSON.stringify(saved.rows).includes('example.test'));
+      await app.stop();
+      app = await start(settings);
+      assert.ok(app.realtime!.cinema.visiting(room.id, first.frame.actors[0].id));
+      const socket = await connect();
+      const resumed = await action(socket, 'enter');
+      assert.ok(resumed.ok, resumed.reason);
+      assert.deepEqual(resumed.frame.show, first.frame.show);
+      assert.deepEqual(resumed.frame.actors[0].look, look);
+      assert.equal(resumed.frame.actors[0].view, 'walk');
+      await action(socket, 'classic');
+      socket.close();
+      await t.waitFor(async () => {
+        const leases = await app.db.query('SELECT 1 FROM role_leases WHERE membership_id=$1', [
+          first.frame.actors[0].id,
+        ]);
+        assert.equal(leases.rowCount, 0);
+      });
+    } finally {
+      await app.realtime!.cinema.flush();
+      await app.db.query('DELETE FROM rooms WHERE id=$1', [room.id]);
+      await app.stop();
+    }
+  }
+);

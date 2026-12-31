@@ -20,6 +20,31 @@ export class CinemaTransport {
   private stopped = false;
   private entered = false;
   private lastMove = 0;
+  private admitted = false;
+  private retryAt = 0;
+  private retries = 0;
+  private recovery?: { operation: number; start: number };
+  private recovering() {
+    if (this.recovery) return;
+    this.recovery = { operation: nextOperationId(), start: performance.now() };
+    diagnosticEvent('cinema.view', {
+      operation: this.recovery.operation,
+      phase: 'started',
+      state: 'offline',
+    });
+    this.listeners.disconnected();
+  }
+  private finishRecovery(phase: 'recovered' | 'cancelled' | 'failed') {
+    if (!this.recovery) return;
+    diagnosticEvent('cinema.view', {
+      operation: this.recovery.operation,
+      phase,
+      retries: this.retries,
+      elapsedMs: Math.round(performance.now() - this.recovery.start),
+    });
+    this.recovery = undefined;
+    this.retries = this.retryAt = 0;
+  }
   private watch?: ReturnType<typeof setInterval>;
   private previous = '';
   private look?: Look;
@@ -47,10 +72,11 @@ export class CinemaTransport {
     if (this.stopped) return;
     const socket = this.room.cinemaTransport();
     if (!socket && this.socket?.connected) return; // Brief auth refresh.
-    if (this.socket === socket) return;
+    if (this.socket === socket && (!this.retryAt || performance.now() < this.retryAt)) return;
+    this.retryAt = 0;
     this.detach();
     if (!socket) {
-      this.listeners.disconnected();
+      this.recovering();
       return;
     }
     this.socket = socket;
@@ -61,12 +87,31 @@ export class CinemaTransport {
     void this.send('enter', { look: this.look }).then(reply => {
       if (this.stopped || this.socket !== socket) return;
       if (reply.ok && reply.plan && reply.frame) {
-        this.entered = true;
+        this.admitted = this.entered = true;
+        this.finishRecovery('recovered');
         this.listeners.ready(reply.plan);
-      } else if (!socket.connected || reply.reason === 'offline') {
-        this.detach();
-        this.listeners.disconnected();
-      } else this.listeners.failed(reply.reason || 'unavailable');
+      } else if (
+        !socket.connected ||
+        reply.reason === 'offline' ||
+        reply.reason === 'unavailable' ||
+        reply.reason === 'cooldown' ||
+        (this.admitted && reply.reason === 'busy')
+      ) {
+        this.recovering();
+        const delayMs = Math.min(450 * 2 ** this.retries++, 4500);
+        this.retryAt = performance.now() + delayMs;
+        diagnosticEvent('cinema.view', {
+          operation: this.recovery!.operation,
+          phase: 'started',
+          retry: true,
+          attempt: this.retries,
+          delayMs,
+          elapsedMs: Math.round(performance.now() - this.recovery!.start),
+        });
+      } else {
+        this.finishRecovery('failed');
+        this.listeners.failed(reply.reason || 'unavailable');
+      }
     });
   };
   start() {
@@ -153,6 +198,7 @@ export class CinemaTransport {
   close() {
     if (this.stopped) return;
     this.stopped = true;
+    this.finishRecovery('cancelled');
     this.room.inCinema = false;
     clearInterval(this.watch);
     if (this.socket?.connected) {

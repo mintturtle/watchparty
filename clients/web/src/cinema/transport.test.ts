@@ -165,4 +165,40 @@ describe('the optional 3D subscription', () => {
     expect(handlers.frame.mock.calls.map(([state]) => state.sequence)).toEqual([1, 1, 2]);
     transport.close();
   });
+
+  it('holds a live visit through missed acknowledgements and temporary admission failures', async () => {
+    const { transport, connect, handlers, room } = fixture();
+    await vi.advanceTimersByTimeAsync(0);
+    const next = makeSocket();
+    next.emitWithAck
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce({ ok: false, reason: 'busy' })
+      .mockResolvedValueOnce({ ok: false, reason: 'offline' });
+    connect(next);
+    await vi.advanceTimersByTimeAsync(450);
+    expect(next.emitWithAck).toHaveBeenCalledTimes(2);
+    expect(handlers.disconnected).toHaveBeenCalledOnce();
+    expect(room.inCinema).toBe(true);
+    await vi.advanceTimersByTimeAsync(3150);
+    expect(handlers.ready).toHaveBeenCalledTimes(2);
+    expect(handlers.failed).not.toHaveBeenCalled();
+    expect(next.emit).not.toHaveBeenCalled();
+    expect(sessionLog()).toContain('"delayMs":1800');
+    transport.close();
+  });
+
+  it('cancels retries when the user explicitly exits to Classic', async () => {
+    const { transport, connect, handlers } = fixture();
+    await vi.advanceTimersByTimeAsync(0);
+    const next = makeSocket();
+    next.emitWithAck.mockResolvedValueOnce({ ok: false, reason: 'offline' });
+    connect(next);
+    await vi.advanceTimersByTimeAsync(450);
+    transport.close();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(next.emitWithAck).toHaveBeenCalledOnce();
+    expect(handlers.ready).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

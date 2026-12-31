@@ -99,7 +99,7 @@ Closing the last cinema panel or dialog restores mouse look automatically if the
 
 - Show a cancellable loading state. If WebGL, assets or the optional module fail, restore Classic with an explanatory notice. Preserve the existing player, chat, connection and microphone.
 - During a graphics interruption, show recovery progress and stop accepting movement. Restore the scene when the context returns. On a prolonged loss, fall back to Classic.
-- During a network interruption, indicate reconnection. Hold the member's position and seat for 15 seconds. After that, return the member to the ghost row. A new visit starts outside and preserves their purchases while their membership remains valid.
+- During a network interruption, indicate reconnection. Retry automatically and hold the position and seat for up to 30 seconds while membership remains valid. Restore the existing showing after a server restart. After that, return the member to the ghost row. A new visit starts outside and preserves their purchases while their membership remains valid.
 - Show a recovery action for blocked autoplay or voice. Small clock variations are tolerated. Correct sustained or significant drift privately. Keep sensitive data out of [diagnostics](runtime-diagnostics.md).
 - Support English and Persian, mirrored layouts, larger text, keyboard navigation, visible focus, readable status cues and the system reduced-motion preference. The immersive venue uses its own lighting in both app themes.
 - Verify a full walk with Classic and 3D members, a mid-film start, invalid purchases, simultaneous seat requests, physical recovery, an eight-member party, missing media, loss of graphics or network, a second showing and a return to the same player. Keep test media and captures local.

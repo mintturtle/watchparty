@@ -232,3 +232,28 @@ test('one ticket lasts across films and each new source refreshes the allowance 
   assert.equal(actor(b).ticket, true);
   assert.equal(actor(b).z, cinemaPlan.spawn.z);
 });
+
+test('checkpoint keeps an active screening, paid seat and Focus across a nine-second outage', () => {
+  const { world, a, b, walkIn, action, advance, now } = booth();
+  const source = { state: 'ACTIVE', sessionId: 'film', revision: 1 };
+  world.source(source);
+  walkIn(a);
+  assert.ok(action(a, 'sit', { seat: 11 }).ok);
+  advance(330000);
+  assert.ok(action(a, 'focus').ok);
+  const position = now() - world.show.startsAt;
+  const saved = JSON.parse(JSON.stringify(world.checkpoint()));
+  advance(9000);
+  const restored = Cinema.restore(saved, [{ membershipId: a, isOwner: true }], now);
+  restored.source(source, true);
+  restored.tick(new Map());
+  assert.ok(restored.action(a, { kind: 'enter', id: 'resume' }).ok);
+  assert.deepEqual(restored.show, world.show);
+  assert.equal(restored.show.phase, 'playing');
+  assert.equal(now() - restored.show.startsAt, position + 9000);
+  assert.deepEqual(restored.actors.get(a), world.actors.get(a));
+  assert.equal(restored.actors.has(b), false);
+  restored.source({ ...source, revision: 2, sessionId: 'new' });
+  assert.equal(restored.show.phase, 'countdown');
+  assert.equal(restored.show.startsAt, now() + 120000);
+});

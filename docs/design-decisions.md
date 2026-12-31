@@ -768,6 +768,8 @@ Use an in-world phone for the shared room chat in 3D. A fall grants brief protec
 
 ### Cinema continuity across movies
 
+Reconnect to the same showing after interruptions, including API restarts. Keep the original countdown or playback clock, tickets and purchases. Retry transient errors automatically and hold the seat for up to 30 seconds while membership remains valid.
+
 The venue opens before a movie is chosen. Tickets are available immediately and remain valid across movies in the same cinema. Spending money refreshes per showing. Start the two-minute countdown when a movie is ready. Returning to Classic restores personal controls at the scene just watched. When all viewers switch to Classic, the cinema keeps time and preserves tickets and balances.
 
 Ending or replacing the current showing requires the owner to confirm its effect on everyone. A replacement gets a new countdown. After the credits, raise the lights and let friends stay seated through the next showing without another purchase or scan.

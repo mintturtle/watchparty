@@ -1,3 +1,4 @@
+import { CinemaStore } from './cinemaStore.ts';
 import { CinemaService } from './cinemaService.ts';
 import { logHandledException } from './diagnostics.ts';
 import { Server, type Socket } from "socket.io";
@@ -49,7 +50,7 @@ export class Realtime {
   readonly tickets = new Map<string, Ticket>();
   readonly connections = new Map<string, Connection>();
   readonly reports = new Map<string, Report>();
-  readonly cinema = new CinemaService(this.reports);
+  readonly cinema: CinemaService;
   private readonly startedSources = new Map<string, string>();
   readonly groupSync = new GroupSync((roomId, state) => {
     for (const conn of this.connections.values()) if (conn.roomId === roomId && conn.ready) conn.socket.emit("sync.state", { serverTimeMs: Date.now(), state });
@@ -69,6 +70,7 @@ export class Realtime {
   constructor(server: HttpServer, rooms: Rooms, auth: AuthProvider, namespacePrefix = "watchparty") {
     this.roomPrefix = `/${namespacePrefix}/rooms/`;
     this.rooms = rooms;
+    this.cinema = new CinemaService(this.reports, new CinemaStore(rooms.db));
     this.auth = auth;
     this.io = new Server(server, {
       transports: ["websocket"],
@@ -647,9 +649,9 @@ export class Realtime {
       }),
     );
   }
-  quiesce() {
+  quiesce(saveCinema = true) {
     this.closing = true;
-    this.cinema.close();
+    this.cinema.close(saveCinema);
     if (this.timer) clearTimeout(this.timer);
     for (const connection of this.connections.values())
       connection.socket.disconnect();
@@ -657,6 +659,7 @@ export class Realtime {
   }
   async close() {
     this.quiesce();
+    await this.cinema.flush();
     await this.working;
     await this.authWorking;
     await new Promise<void>((resolve) => this.io.close(() => resolve()));

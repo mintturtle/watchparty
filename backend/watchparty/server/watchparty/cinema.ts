@@ -160,6 +160,44 @@ export class Cinema {
     this.leadMs = leadMs;
   }
 
+  checkpoint() {
+    const sample = this.lastOwner;
+    return {
+      version: 1,
+      show: { ...this.show },
+      showNumber: this.showNumber,
+      flightId: this.flightId,
+      actors: [...this.actors.values()],
+      commands: [...this.commands].map(([id, entries]) => [id, [...entries]] as const),
+      lastOwner: sample && {
+        sessionId: sample.sessionId,
+        position: sample.position,
+        playing: sample.playing,
+        received: sample.received,
+      },
+    };
+  }
+
+  static restore(state: ReturnType<Cinema['checkpoint']>, members: Member[], now = Date.now) {
+    if (state.version !== 1) throw new Error('Unsupported cinema checkpoint');
+    const world = new Cinema(now);
+    Object.assign(world.show, state.show);
+    world.showNumber = state.showNumber;
+    world.flightId = state.flightId;
+    world.lastOwner = state.lastOwner;
+    for (const member of members) {
+      const actor = state.actors.find(a => a.id === member.membershipId);
+      if (!actor) continue;
+      if (member.isOwner) world.owner = actor.id;
+      world.actors.set(actor.id, actor);
+      world.movedAt.set(actor.id, now());
+      const commands = state.commands.find(([id]) => id === actor.id);
+      if (commands) world.commands.set(actor.id, new Map(commands[1]));
+    }
+    world.assignGhosts();
+    return world;
+  }
+
   join(m: Member) {
     if (m.isOwner) this.owner = m.membershipId;
     if (this.actors.has(m.membershipId)) return;
