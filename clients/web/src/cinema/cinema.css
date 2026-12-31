@@ -136,6 +136,13 @@
   cursor: crosshair;
   pointer-events: auto;
 }
+.cv-world.cv-pending-look {
+  cursor: none;
+}
+.cinema-stage .cv-world.cv-pending-look ~ * button,
+.cinema-stage .cv-world.cv-pending-look ~ button {
+  pointer-events: none;
+}
 .cinema-focus .cv-world {
   visibility: hidden;
   pointer-events: none;

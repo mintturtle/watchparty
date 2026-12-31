@@ -127,6 +127,8 @@ export class CinemaRuntime {
   private reaction = -1;
   private looking = false;
   private resumeLook = false;
+  private escapeHeld = false;
+  private pendingLook = false;
   private firstMove = false;
   private focusWas = false;
   private focusRequested = false;
@@ -494,7 +496,7 @@ export class CinemaRuntime {
       message: this.message,
       busy: this.busy,
       offline: this.offline,
-      locked: this.locked(),
+      locked: this.locked() || this.pendingLook,
       target: target?.id,
       note: performance.now() < this.until ? this.note : '',
       reduced: this.reduced,
@@ -523,12 +525,19 @@ export class CinemaRuntime {
     this.publish();
   }
   private locked = () => document.pointerLockElement === this.canvas;
+  private setPendingLook(active: boolean) {
+    this.pendingLook = active;
+    this.canvas.classList.toggle('cv-pending-look', active);
+  }
   private capture() {
+    const denied = () => {
+      if (!this.closed && !this.pendingLook && this.looking) this.notice(t('Drag to look around'));
+    };
     try {
       const locked = this.canvas.requestPointerLock?.();
-      if (locked) void locked.catch(() => this.notice(t('Drag to look around')));
+      if (locked) void locked.catch(denied);
     } catch {
-      this.notice(t('Drag to look around'));
+      denied();
     }
   }
   private restoreLook = () => {
@@ -544,9 +553,13 @@ export class CinemaRuntime {
       (this.actor?.view !== 'walk' && this.actor?.view !== 'seated')
     ) return;
     this.canvas.focus({ preventScroll: true });
+    // Firefox can require fresh activation after a long menu visit. Escape
+    // doesn't grant it. Use ordinary mouse deltas until the next gameplay input.
+    this.setPendingLook(true);
     this.capture();
   };
   private release() {
+    this.setPendingLook(false);
     this.looking = false;
     if (this.locked()) document.exitPointerLock();
   }
@@ -555,9 +568,9 @@ export class CinemaRuntime {
     this.reveal();
     this.held.clear();
     if (panel !== 'none') {
-      this.resumeLook ||= this.locked();
+      this.resumeLook ||= this.locked() || this.pendingLook;
       this.release();
-    } else if (this.resumeLook) {
+    } else if (this.resumeLook && !this.escapeHeld) {
       // Wait until React has removed the last dialog and restored DOM focus.
       requestAnimationFrame(this.restoreLook);
     }
@@ -718,6 +731,9 @@ export class CinemaRuntime {
     void this.action('give', { target: target.id, item: this.selection });
   };
   private keyDown = (ev: KeyboardEvent) => {
+    // Escape also releases pointer lock in the browser. Defer recapture until
+    // the whole gesture ends, including native dialog cancellation.
+    if (ev.code === 'Escape' && this.panel !== 'none') this.escapeHeld = true;
     if (this.closed || !this.actor || document.querySelector('dialog[open],.md-dialog[aria-modal="true"]'))
       return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
@@ -729,9 +745,10 @@ export class CinemaRuntime {
     if (escape) {
       ev.preventDefault();
       ev.stopPropagation();
+      if (ev.repeat) return;
       if (this.panel !== 'none') this.open('none');
       else if (this.actor.view === 'focus') this.focus();
-      else if (this.locked()) this.release();
+      else if (this.locked() || this.pendingLook) this.release();
       else this.open('menu');
       return;
     }
@@ -771,6 +788,7 @@ export class CinemaRuntime {
       ].includes(code)
     ) {
       ev.preventDefault();
+      if (this.pendingLook && !ev.repeat) this.capture();
       this.held.add(code);
       return;
     }
@@ -811,13 +829,19 @@ export class CinemaRuntime {
       'keyup',
       ev => {
         this.held.delete(ev.code);
+        if (ev.code === 'Escape' && this.escapeHeld) {
+          this.escapeHeld = false;
+          if (this.resumeLook && this.panel === 'none') requestAnimationFrame(this.restoreLook);
+        }
         if (this.panel === 'reactions' && ev.code === 'KeyR' && this.reaction >= 0) this.react(this.reaction);
       },
-      { signal }
+      { signal, capture: true }
     );
     window.addEventListener(
       'blur',
       () => {
+        this.escapeHeld = false;
+        this.setPendingLook(false);
         this.held.clear();
         this.looking = false;
       },
@@ -835,7 +859,8 @@ export class CinemaRuntime {
     document.addEventListener(
       'pointerlockchange',
       () => {
-        this.held.clear();
+        if (!this.pendingLook || !this.locked()) this.held.clear();
+        this.setPendingLook(false);
         this.looking = false;
         // A pending capture can finish after the next panel has opened.
         if (this.locked() && this.panel !== 'none') {
@@ -852,7 +877,8 @@ export class CinemaRuntime {
         if (this.panel !== 'none' || this.actor?.view === 'focus') return;
         this.audio.resume();
         this.canvas.focus({ preventScroll: true });
-        if (this.locked()) {
+        if (this.locked() || this.pendingLook) {
+          if (this.pendingLook) this.capture();
           if (ev.button === 0) this.toss();
           if (ev.button === 2) this.consume();
         } else if (ev.button === 0) {
@@ -873,7 +899,7 @@ export class CinemaRuntime {
     document.addEventListener(
       'mousemove',
       ev => {
-        if ((!this.locked() && !this.looking) || this.panel !== 'none' || this.actor?.view === 'focus')
+        if ((!this.locked() && !this.pendingLook && !this.looking) || this.panel !== 'none' || this.actor?.view === 'focus')
           return;
         this.movement?.turn(ev.movementX * 0.00235, -ev.movementY * 0.00235);
       },

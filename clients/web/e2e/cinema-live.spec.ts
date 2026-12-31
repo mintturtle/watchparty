@@ -371,6 +371,14 @@ test('a mid-film cinema samples Classic at zero, then runs independently until t
 
 test('cinema restores mouse look after the last panel closes', async ({ page }) => {
   test.skip(process.env.WATCHPARTY_CINEMA_E2E !== '1', 'Requires WebGL 2 and a disposable local service.');
+  let yaw: number | undefined;
+  page.on('websocket', socket => {
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const i = payload.indexOf('["cinema.move",');
+      if (i >= 0) yaw = JSON.parse(payload.slice(i))[1].yaw;
+    });
+  });
   await page.goto('/?lang=en');
   await button(page, 'Start a party').click();
   await button(page, 'Start the party').click();
@@ -406,4 +414,33 @@ test('cinema restores mouse look after the last panel closes', async ({ page }) 
   expect(await locked()).toBe(false);
   await page.keyboard.press('Escape');
   await expect.poll(locked).toBe(true);
+
+  // Simulate Firefox declining recapture when the menu outlasts user activation.
+  for (const key of ['c', 'r']) {
+    await page.keyboard.press(key);
+    await expect.poll(locked).toBe(false);
+    const canvas = stage.locator('.cv-world');
+    await canvas.evaluate(element => {
+      Object.defineProperty(element, 'requestPointerLock', {
+        configurable: true,
+        value() {
+          Reflect.deleteProperty(element, 'requestPointerLock');
+          return Promise.reject(new DOMException('No activation', 'NotAllowedError'));
+        },
+      });
+    });
+    await page.keyboard.down('Escape');
+    await expect(stage).toHaveAttribute('data-panel', 'none');
+    await page.keyboard.down('Escape');
+    await page.keyboard.up('Escape');
+    await expect(canvas).toHaveCSS('cursor', 'none');
+    await expect.poll(() => yaw).toBeDefined();
+    const before = yaw;
+    await page.mouse.move(550, 325);
+    await page.mouse.move(key === 'c' ? 650 : 450, 325, { steps: 4 });
+    await expect.poll(() => yaw).not.toBe(before);
+    expect(await locked()).toBe(false);
+    await page.keyboard.press('w');
+    await expect.poll(locked).toBe(true);
+  }
 });
