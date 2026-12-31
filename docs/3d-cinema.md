@@ -77,6 +77,8 @@ Open the phone to read and send messages in the [same party chat](chat-contract.
 
 ## Keyboard and mouse
 
+Closing the last cinema panel or dialog restores mouse look automatically if the camera had captured the pointer. Escaping mouse look during gameplay leaves the cursor free.
+
 | Input | Action |
 | --- | --- |
 | W A S D, Shift | Walk, hold Shift to sprint |

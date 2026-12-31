@@ -774,6 +774,8 @@ Ending or replacing the current showing requires the owner to confirm its effect
 
 ### Desktop cinema implementation
 
+Cinema menus temporarily release the pointer. Closing the last dialog restores the previous camera controls without requiring a second click.
+
 Start on desktop web with keyboard and mouse. Use Three.js, Rapier and original Blender assets. Extend authenticated room connections in the existing Node service. The server owns seats, purchases, hits and the cinema clock. See the [cinema contract](cinema-contract.md).
 
 Implementation defaults for the first playable build are 25 coins per showing, five for a ticket, four for popcorn, three for soda and one for a refill. Protect a fallen player for four seconds. Hold the chair during recovery or a brief disconnect. A voluntary stand immediately frees the seat. The [specification](3d-cinema.md) identifies these values separately from the product requirements.

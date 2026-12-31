@@ -126,6 +126,7 @@ export class CinemaRuntime {
   private reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private reaction = -1;
   private looking = false;
+  private resumeLook = false;
   private firstMove = false;
   private focusWas = false;
   private focusRequested = false;
@@ -522,6 +523,29 @@ export class CinemaRuntime {
     this.publish();
   }
   private locked = () => document.pointerLockElement === this.canvas;
+  private capture() {
+    try {
+      const locked = this.canvas.requestPointerLock?.();
+      if (locked) void locked.catch(() => this.notice(t('Drag to look around')));
+    } catch {
+      this.notice(t('Drag to look around'));
+    }
+  }
+  private restoreLook = () => {
+    if (this.closed || !this.resumeLook || this.panel !== 'none') return;
+    this.resumeLook = false;
+    if (
+      this.offline ||
+      this.restoring ||
+      !this.canvas.isConnected ||
+      !document.hasFocus() ||
+      document.pointerLockElement ||
+      document.querySelector('dialog[open],.md-dialog[aria-modal="true"]') ||
+      (this.actor?.view !== 'walk' && this.actor?.view !== 'seated')
+    ) return;
+    this.canvas.focus({ preventScroll: true });
+    this.capture();
+  };
   private release() {
     this.looking = false;
     if (this.locked()) document.exitPointerLock();
@@ -530,7 +554,13 @@ export class CinemaRuntime {
     if (this.closed) return;
     this.reveal();
     this.held.clear();
-    if (panel !== 'none') this.release();
+    if (panel !== 'none') {
+      this.resumeLook ||= this.locked();
+      this.release();
+    } else if (this.resumeLook) {
+      // Wait until React has removed the last dialog and restored DOM focus.
+      requestAnimationFrame(this.restoreLook);
+    }
     if (this.panel === 'reactions' || panel === 'reactions') this.reaction = -1;
     this.panel = panel;
     this.preview = panel === 'mirror' && this.actor ? { ...this.actor.look } : undefined;
@@ -807,6 +837,11 @@ export class CinemaRuntime {
       () => {
         this.held.clear();
         this.looking = false;
+        // A pending capture can finish after the next panel has opened.
+        if (this.locked() && this.panel !== 'none') {
+          this.resumeLook = true;
+          this.release();
+        }
         this.publish();
       },
       { signal }
@@ -822,12 +857,7 @@ export class CinemaRuntime {
           if (ev.button === 2) this.consume();
         } else if (ev.button === 0) {
           this.looking = true;
-          try {
-            const locked = this.canvas.requestPointerLock?.();
-            if (locked) void locked.catch(() => this.notice(t('Drag to look around')));
-          } catch {
-            this.notice(t('Drag to look around'));
-          }
+          this.capture();
         }
       },
       { signal }

@@ -368,3 +368,42 @@ test('a mid-film cinema samples Classic at zero, then runs independently until t
     await Promise.all(contexts.map(c => c.close()));
   }
 });
+
+test('cinema restores mouse look after the last panel closes', async ({ page }) => {
+  test.skip(process.env.WATCHPARTY_CINEMA_E2E !== '1', 'Requires WebGL 2 and a disposable local service.');
+  await page.goto('/?lang=en');
+  await button(page, 'Start a party').click();
+  await button(page, 'Start the party').click();
+  await button(page, 'Enter 3D cinema').click();
+  const stage = page.locator('.cinema-stage');
+  const locked = () => page.evaluate(() => document.pointerLockElement === document.querySelector('.cv-world'));
+  await expect(stage).toHaveAttribute('data-place', 'outside', { timeout: 32000 });
+  await page.keyboard.press('c');
+  await expect(stage).toHaveAttribute('data-panel', 'menu');
+  await page.keyboard.press('c');
+  await expect(stage).toHaveAttribute('data-panel', 'none');
+  expect(await locked()).toBe(false);
+
+  await stage.locator('.cv-world').click({ position: { x: 400, y: 325 } });
+  await expect.poll(locked).toBe(true);
+  for (const [open, close] of [['r', '1'], ['r', 'r'], ['c', 'c'], ['t', 'Escape']]) {
+    await page.keyboard.press(open);
+    await expect.poll(locked).toBe(false);
+    await page.keyboard.press(close);
+    await expect.poll(locked).toBe(true);
+  }
+
+  await page.keyboard.press('c');
+  await expect.poll(locked).toBe(false);
+  await stage.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect.poll(locked).toBe(true);
+
+  await page.keyboard.press('c');
+  await expect.poll(locked).toBe(false);
+  await stage.getByRole('dialog').getByRole('button', { name: 'Choose video' }).click();
+  await expect(stage).toHaveAttribute('data-panel', 'choose');
+  await expect(page.locator('dialog[open]')).toBeVisible();
+  expect(await locked()).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect.poll(locked).toBe(true);
+});
